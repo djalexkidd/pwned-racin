@@ -14,7 +14,7 @@ const ROUTE_FIELDS: Array[StringName] = [
 	&"positions", &"tangents", &"ups", &"rights", &"half_widths", &"flags", &"distances", &"length", &"count",
 	&"jump_start", &"jump_end", &"bank_start", &"bank_end", &"bridge_start", &"bridge_end", &"bridge_center",
 	&"loop_start", &"loop_end", &"dropoff_start", &"dropoff_end",
-	&"checkpoints", &"extensions", &"respawn_zones", &"speed_zones",
+	&"checkpoints", &"extensions", &"respawn_zones", &"speed_zones", &"fork_side",
 ]
 
 ## Reach of the smoothing, in samples on each side, applied twice.
@@ -58,8 +58,6 @@ const PADS: Array[Rect2] = [Rect2(-68, -894, 150, 72), Rect2(-68, -815, 149, 70)
 
 var dropoff_start := ABSENT
 var dropoff_end := ABSENT
-## Distance of the fork, the same on both routes.
-var fork := 0.0
 var route := Route.SPEED
 
 var _routes: Array[Dictionary] = []
@@ -270,6 +268,7 @@ func _add_frame(at: Vector3, tangent: Vector3, up: Vector3, half: float) -> void
 func _set_landmarks(which: Route) -> void:
 	start_distance = _distance_of(START)
 	fork = _distance_of(FORK)
+	fork_side = -1.0 if which == Route.SPEED else 1.0
 	if which == Route.SPEED:
 		checkpoints = [_distance_of(SPEED_CHECKPOINT)]
 		extensions = [50.0, 68.0]
@@ -293,6 +292,7 @@ func _set_landmarks(which: Route) -> void:
 		Vector2(bank_start - 15.0, bank_end + 5.0),
 	]
 	speed_zones = [
+		Vector3(fork, fork + 60.0, 25.0), # Turns right over the crest of the hill.
 		Vector3(dropoff_start - 5.0, dropoff_end - 15.0, 14.0),
 		Vector3(bridge_start, bridge_center + 45.0, 22.0),
 	]

@@ -2,7 +2,7 @@
 
 A low-poly arcade driving simulation inspired by *Hard Drivin'*: three laps against
 the clock with a jump, a banked turn, a bridge, a loop, two-way traffic, and an
-instant replay every time you wreck the car.
+instant replay every time you wreck the car. Or a race against seven computer-driven cars.
 
     godot --path .
 
@@ -30,8 +30,14 @@ H-shifter, put the lever in any of the four gears (D), no clutch needed; the mid
 No H-shifter on your wheel? Press a paddle once to drive without it.
 **STICK - MUST USE CLUTCH** refuses any gear unless the clutch is down. Release it slowly with
 some throttle: dumping it, or stopping in gear, stalls the engine. To restart, push the clutch
-down (or select neutral) and turn the ignition key. After a crash the engine is off in both modes: turn the key. Reverse is one gear below neutral.
+down (or select neutral) and turn the ignition key. After a crash or a reset (back on the road) the engine is off with both gearboxes: turn the key. Reverse is one gear below neutral.
 Force feedback strength and wheel rotation are in the options menu.
+
+## Game modes
+
+- **TIME TRIAL**: three laps against the clock, among two-way traffic. Checkpoints give extra time.
+- **RACE**: three laps against seven rivals, no clock and no traffic. You start last: finish first. Light contact is fine,
+  hard hits wreck both cars. Rivals keep racing while you restart after a crash.
 
 ## Circuits
 
@@ -42,7 +48,7 @@ Force feedback strength and wheel rotation are in the options menu.
 
 ## Hall of fame
 
-Each circuit has its own AUTO and STICK tables. Finishing the three laps with one of the ten best times earns a place.
+Each circuit has its own AUTO and STICK tables. Finishing a time trial with one of the ten best times earns a place.
 Turn the wheel to pick each of the three initials, then press the red dial or the throttle.
 Circle erases. The tables are then shown, before returning to the main menu, where HALL OF FAME opens them again (left / right changes circuit). Tables are saved in `hall_of_fame.cfg` in Godot's user data folder.
 
@@ -60,7 +66,7 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
 - `scripts/car.gd` vehicle physics, crash rules and force feedback.
 - `scripts/transmission_screen.gd` transmission and circuit choice screen.
 - `scripts/hall_of_fame.gd` saved tables, `scripts/hall_screen.gd` initials entry and display.
-- `scripts/replay.gd` instant replay. `scripts/traffic.gd` traffic. `scripts/hud.gd` dashboard.
+- `scripts/replay.gd` instant replay. `scripts/traffic.gd` traffic. `scripts/rivals.gd`, `scripts/rival_driver.gd` opponents. `scripts/hud.gd` dashboard.
 - `addons/racing_wheel/` small C extension driving the wheel through evdev, since Godot only
   supports rumble. Rebuild with `addons/racing_wheel/build.sh` (needs a C compiler).
 - `tests/` autopilot and hardware checks; the command to run each is at the top of the file.

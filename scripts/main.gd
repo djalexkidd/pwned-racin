@@ -1,9 +1,11 @@
 class_name Main
 extends Node3D
-## Game flow: title, transmission choice, countdown, three laps against the clock, crashes and
-## instant replays, results.
+## Game flow: title, transmission choice, countdown, three laps against the clock or against
+## seven rivals, crashes and instant replays, results.
 
 enum State { TITLE, TRANSMISSION, COUNTDOWN, RACING, CRASHED, REPLAY, GAME_OVER, FINISHED, NAME_ENTRY, HALL }
+## TIME_TRIAL has a clock, traffic and the hall of fame. RACE has rivals instead.
+enum Mode { TIME_TRIAL, RACE }
 
 const LAPS := 3
 ## Throttle that counts as trying to drive with the lever in N.
@@ -30,11 +32,13 @@ var track: Track
 var scenery: Scenery
 var car := Car.new()
 var traffic: Traffic
+var rivals: Rivals # In the tree during races only.
 var replay := Replay.new()
 var autopilot: Autopilot
 var camera := Camera3D.new()
 
 var state := State.TITLE
+var mode := Mode.TIME_TRIAL
 var paused := false
 ## Lets the computer drive a real race, for automated tests.
 var autopilot_race := false
@@ -81,10 +85,12 @@ func _ready() -> void:
 	car.controls = controls
 	car.settings = settings
 	_world.add_child(car)
+	rivals = Rivals.new(car, controls)
 	camera.near = 0.1
 	add_child(camera)
 	replay.car = car
 	replay.camera = camera
+	replay.rivals = rivals
 	load_circuit(settings.circuit)
 	add_child(replay)
 	replay.voice_cue.connect(sfx.play_pwned)
@@ -99,6 +105,7 @@ func _ready() -> void:
 	hud.settings = settings
 	hud.controls = controls
 	hud.laps = LAPS
+	hud.field_size = Rivals.COUNT + 1
 	layer.add_child(windshield)
 	layer.add_child(transmission)
 	hall_screen.hall = hall
@@ -131,7 +138,23 @@ func load_circuit(id: String) -> void:
 	hint = 0
 
 
+## Replaces the traffic by the rivals, or the other way round.
+func _set_rivals(present: bool) -> void:
+	if present == rivals.is_inside_tree():
+		return
+	traffic.set_present(not present)
+	if present:
+		_world.add_child(rivals)
+	else:
+		_world.remove_child(rivals)
+		autopilot = Autopilot.new(track, car, traffic)
+		hud.place = 0
+		hud.show_place = false
+
+
 func _exit_tree() -> void:
+	if not rivals.is_inside_tree():
+		rivals.free()
 	for id: String in _circuits:
 		for node: Node in _circuits[id]:
 			if not node.is_inside_tree():
@@ -161,6 +184,7 @@ func _add_sky() -> void:
 func go_to_title() -> void:
 	_set_state(State.TITLE)
 	_set_paused(false)
+	_set_rivals(false)
 	track.use_route(0) # The one with traffic.
 	traffic.reset()
 	traffic.active = true
@@ -174,7 +198,6 @@ func go_to_title() -> void:
 	hud.show_dash = false
 	hud.title = "PWNED RACIN'"
 	hud.title_color = Hud.YELLOW
-	hud.subtitle = "3 laps against the clock"
 	_open_menu("main")
 
 
@@ -183,6 +206,7 @@ func choose_transmission() -> void:
 	sfx.play_credit()
 	_close_menu()
 	_set_paused(false)
+	_set_rivals(false)
 	car.crash_enabled = false
 	_place_car(track.start_distance - 8.0)
 	hud.show_dash = true
@@ -240,7 +264,10 @@ func _update_transmission(delta: float) -> void:
 
 
 func start_race() -> void:
+	var race := mode == Mode.RACE
+	_set_rivals(false) # Each circuit gets its own traffic back.
 	load_circuit(settings.circuit)
+	_set_rivals(race)
 	_close_menu()
 	_set_paused(false)
 	replay.clear()
@@ -254,15 +281,22 @@ func start_race() -> void:
 	next_checkpoint = 0
 	crash_count = 0
 	hud.show_dash = true
-	hud.show_time = true
+	hud.show_time = not race
+	hud.show_place = race
 	hud.title = ""
 	hud.subtitle = ""
 	hud.clear_message()
 	car.crash_enabled = true
 	car.engine_on = false
 	car.driver_override = {}
-	progress = track.start_distance - 8.0
+	if race:
+		rivals.player_track = track
+		rivals.line_up(track.id)
+		autopilot = rivals.player_driver(track)
+	progress = _grid_distance()
 	_place_car(progress)
+	if race:
+		_update_place()
 	_last_second = 4
 	_set_state(State.COUNTDOWN)
 
@@ -282,6 +316,16 @@ func _set_state(next: State) -> void:
 	controls.flush()
 
 
+## Where the player starts from: the last place of the grid in a race.
+func _grid_distance() -> float:
+	return Rivals.grid_distance(track, Rivals.COUNT) if mode == Mode.RACE else track.start_distance - 8.0
+
+
+func _update_place() -> void:
+	rivals.player_distance = rivals.race_distance(track, lap, progress)
+	hud.place = rivals.player_place()
+
+
 func _place_car(s: float) -> void:
 	hint = track.index_at(s)
 	car.place(track.frame_at(s), LANE)
@@ -292,17 +336,20 @@ func _place_car(s: float) -> void:
 	_wrong_way = 0.0
 
 
-## Puts the car back on the road after a crash or on request.
+## Puts the car back on the road after a crash or on request, waiting for the ignition key.
 func respawn() -> void:
 	replay.clear()
 	# Never before the start line in the first lap, nor before the finish line in others.
 	var line := track.start_distance if lap == 1 else 0.0
 	if progress <= line + 20.0:
-		progress = line - 8.0
+		progress = _grid_distance() if lap == 1 else line - 8.0
 	else:
 		progress = track.respawn_distance(track.wrap_distance(progress))
 	_place_car(progress)
 	car.engine_on = true
+	car.cut_engine()
+	if mode == Mode.RACE:
+		rivals.ghost_player()
 	_set_state(State.RACING)
 
 
@@ -346,6 +393,7 @@ func _start_replay() -> void:
 	hud.headline = "INSTANT REPLAY"
 	car.freeze = true
 	traffic.active = false
+	rivals.hold(true)
 	sfx.silence_car()
 	sfx.start_replay_jingle()
 	controls.release_wheel()
@@ -368,24 +416,18 @@ func _end_replay() -> void:
 	hud.title = ""
 	hud.flash = 0.0
 	traffic.active = true
+	rivals.hold(false)
 	respawn()
-	car.cut_engine()
 
 
 func _finish_race() -> void:
 	_set_state(State.FINISHED)
-	var bonus := time_left * 100.0
-	score += bonus
-	var best: float = settings.best_races[track.id]
-	var record := best <= 0.0 or race_time < best
-	if record:
-		settings.best_races[track.id] = race_time
-	settings.save_to_disk()
-	sfx.play("lap")
-	hud.show_time = false
-	hud.title = "FINISH!"
+	if mode == Mode.RACE:
+		_show_result()
+	else:
+		_show_record()
 	hud.title_color = Hud.YELLOW
-	hud.subtitle = "Total %s%s   Time bonus %d" % [Hud.format_time(race_time), "  NEW RECORD!" if record else "", bonus]
+	sfx.play("lap")
 	car.crash_enabled = false
 	track.use_route(0)
 	hint = track.index_at(progress)
@@ -393,8 +435,31 @@ func _finish_race() -> void:
 	autopilot.skill = 0.7
 
 
-## After the finish: initials on their own screen if the race is good enough.
+func _show_result() -> void:
+	_update_place()
+	hud.show_place = false
+	hud.title = "YOU WIN!" if hud.place == 1 else "FINISHED %s" % Hud.ordinal(hud.place)
+	hud.subtitle = "Total %s" % Hud.format_time(race_time)
+
+
+func _show_record() -> void:
+	var bonus := time_left * 100.0
+	score += bonus
+	var best: float = settings.best_races[track.id]
+	var record := best <= 0.0 or race_time < best
+	if record:
+		settings.best_races[track.id] = race_time
+	settings.save_to_disk()
+	hud.show_time = false
+	hud.title = "FINISH!"
+	hud.subtitle = "Total %s%s   Time bonus %d" % [Hud.format_time(race_time), "  NEW RECORD!" if record else "", bonus]
+
+
+## After the finish of a time trial: initials on their own screen if it is good enough.
 func _enter_hall() -> void:
+	if mode == Mode.RACE:
+		_open_menu("over")
+		return
 	var final_score := _shown_score()
 	var rank := hall.rank_of(track.id, settings.automatic, race_time, final_score)
 	if rank < 0:
@@ -499,7 +564,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_race(delta: float) -> void:
-	time_left -= delta
+	if mode == Mode.TIME_TRIAL:
+		time_left -= delta
 	race_time += delta
 	lap_time += delta
 	track.follow(car.global_position, hint)
@@ -511,10 +577,13 @@ func _update_race(delta: float) -> void:
 	if on_course and step > 0.0:
 		progress += step
 		score += step
+	rivals.player_lateral = here.lateral
 
 	_check_gates()
 	if state != State.RACING:
 		return
+	if mode == Mode.RACE:
+		_update_place()
 	_check_course(here, step, on_course, delta)
 	hud.next_turn = 0.0
 	for ahead: float in [25.0, 45.0, 65.0]:
@@ -522,7 +591,11 @@ func _update_race(delta: float) -> void:
 		if absf(bend) > 0.008 and not (here.s + ahead > track.loop_start and here.s + ahead < track.loop_end):
 			hud.next_turn = signf(bend)
 			break
+	if mode == Mode.TIME_TRIAL:
+		_check_clock()
 
+
+func _check_clock() -> void:
 	var second := ceili(time_left)
 	if second != _last_second:
 		_last_second = second
@@ -541,7 +614,8 @@ func _check_gates() -> void:
 	elif progress >= track.length:
 		progress -= track.length
 		next_checkpoint = 0
-		var record: bool = lap_time < settings.best_laps[track.id]
+		# Records belong to the time trial.
+		var record: bool = mode == Mode.TIME_TRIAL and lap_time < settings.best_laps[track.id]
 		if record:
 			settings.best_laps[track.id] = lap_time
 		var text := "LAP %s%s" % [Hud.format_time(lap_time), "  BEST LAP!" if record else ""]
@@ -552,14 +626,19 @@ func _check_gates() -> void:
 			_finish_race()
 			return
 		_extend_time(track.checkpoints.size())
-		hud.notify("%s   +%d SECONDS" % [text, track.extensions[-1]], Hud.YELLOW, 3.0)
+		if mode == Mode.TIME_TRIAL:
+			text += "   +%d SECONDS" % track.extensions[-1]
+		hud.notify(text, Hud.YELLOW, 3.0)
 		sfx.play("lap")
 
 
 func _extend_time(index: int) -> void:
-	time_left += track.extensions[index]
 	score += 500.0
-	hud.notify("CHECKPOINT   +%d SECONDS" % track.extensions[index], Hud.YELLOW)
+	if mode == Mode.TIME_TRIAL:
+		time_left += track.extensions[index]
+		hud.notify("CHECKPOINT   +%d SECONDS" % track.extensions[index], Hud.YELLOW)
+	else:
+		hud.notify("CHECKPOINT", Hud.YELLOW)
 	sfx.play("checkpoint")
 
 
@@ -609,6 +688,7 @@ func _update_state(delta: float) -> void:
 				hud.notify("GO!", Color("60ff60"), 1.2)
 				sfx.play("go")
 				car.engine_on = true
+				rivals.go()
 				_last_second = 0
 				_set_state(State.RACING)
 		State.REPLAY:
@@ -633,6 +713,8 @@ func _update_state(delta: float) -> void:
 		car.render()
 		for vehicle in traffic.vehicles:
 			vehicle.visual.global_transform = vehicle.render_transform()
+		if rivals.is_inside_tree():
+			rivals.render()
 
 
 func _handle_input() -> void:
@@ -695,7 +777,7 @@ func _close_menu() -> void:
 func _menu_items() -> Array[String]:
 	match _menu_page:
 		"main":
-			return ["START GAME", "HALL OF FAME", "OPTIONS", "QUIT"]
+			return ["TIME TRIAL", "RACE", "HALL OF FAME", "OPTIONS", "QUIT"]
 		"pause":
 			return ["RESUME", "RESTART RACE", "OPTIONS", "QUIT TO TITLE"]
 		"over":
@@ -716,6 +798,11 @@ func _menu_input() -> void:
 	var items := _menu_items()
 	hud.menu = items
 	hud.menu_index = _menu_index
+	if _menu_page == "main":
+		hud.subtitle = {
+			"TIME TRIAL": "%d laps against the clock" % LAPS,
+			"RACE": "%d laps against %d rivals" % [LAPS, Rivals.COUNT],
+		}.get(items[_menu_index], "")
 	var move := int(controls.take(&"down")) - int(controls.take(&"up"))
 	if move != 0:
 		_menu_index = posmod(_menu_index + move, items.size())
@@ -736,14 +823,17 @@ func _menu_input() -> void:
 	if back and _menu_page == "pause":
 		_resume()
 	elif accept:
-		if items[_menu_index] not in ["START GAME", "RACE AGAIN"]:
-			sfx.play("select") # Those two have the credit sound.
+		if items[_menu_index] not in ["TIME TRIAL", "RACE", "RACE AGAIN"]:
+			sfx.play("select") # Those three have the credit sound.
 		_activate(items[_menu_index])
 
 
 func _activate(item: String) -> void:
 	match item:
-		"START GAME", "RACE AGAIN":
+		"TIME TRIAL", "RACE":
+			mode = Mode.RACE if item == "RACE" else Mode.TIME_TRIAL
+			choose_transmission()
+		"RACE AGAIN":
 			choose_transmission()
 		"HALL OF FAME":
 			show_hall()

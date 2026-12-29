@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the autopilot around and saves screenshots of the landmarks, then
 ## crashes on purpose to capture the instant replay.
-## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin]
+## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --race]
 
 var main: Main
 var out := "user://"
@@ -23,7 +23,9 @@ func _initialize() -> void:
 func _run() -> void:
 	await _wait(2.0)
 	_shot("title")
-	if OS.get_cmdline_user_args().has("--crash"):
+	if OS.get_cmdline_user_args().has("--race"):
+		_race()
+	elif OS.get_cmdline_user_args().has("--crash"):
 		_crash()
 	elif main.track.id == Circuits.HARD_DRIVIN:
 		_hard_drivin()
@@ -102,6 +104,35 @@ func _hard_drivin() -> void:
 		await _wait(0.65)
 		_shot(stop[2])
 	print("tour done")
+	quit()
+
+
+## The race against the rivals, from the grid to the result.
+func _race() -> void:
+	main.mode = Main.Mode.RACE
+	main.autopilot_race = true
+	main.settings.chase_camera = false
+	main.start_race()
+	await _wait(1.5)
+	_shot("race_grid")
+	main.settings.chase_camera = true
+	await _wait(6.0)
+	_shot("race_start")
+	await _wait(8.0)
+	_shot("race_pack")
+	main.car._crash("TEST")
+	while main.state != Main.State.REPLAY:
+		await process_frame
+	await _wait(3.0)
+	_shot("race_replay")
+	main._end_replay()
+	await _wait(0.5)
+	_shot("race_key")
+	main.lap = Main.LAPS
+	main.progress = main.track.length - 1.0
+	main._finish_race()
+	await _wait(1.0)
+	_shot("race_result")
 	quit()
 
 

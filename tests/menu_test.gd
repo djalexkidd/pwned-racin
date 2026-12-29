@@ -28,10 +28,12 @@ func _run() -> void:
 	main.settings.automatic = true
 	_check("title menu", main._menu_page == "main")
 	await _press(KEY_DOWN)
+	await _press(KEY_DOWN)
 	await _press(KEY_ENTER)
 	_check("hall of fame opens from the title", main.state == Main.State.HALL and main.hall_screen.visible)
 	await _press(KEY_ENTER)
 	_check("and closes", main._menu_page == "main" and not main.hall_screen.visible)
+	await _press(KEY_DOWN)
 	await _press(KEY_DOWN)
 	await _press(KEY_DOWN)
 	await _press(KEY_ENTER)
@@ -93,6 +95,12 @@ func _run() -> void:
 	await _ticks(240)
 	_key(KEY_UP, false)
 	_check("throttle key drives (%.0f km/h)" % (main.car.speed * 3.6), main.car.speed > 10.0)
+
+	await _press(KEY_R)
+	_check("a reset waits for the key", main.car.stalled and main.hud.prompt == "TURN KEY TO START")
+	await _press(KEY_ENTER)
+	await _ticks(120)
+	_check("the key starts the engine", not main.car.stalled)
 
 	main.car._crash("TEST")
 	_check("crash cracks the windshield, without text", main.state == Main.State.CRASHED and main.windshield.visible and main.hud.title == "" and main.hud.subtitle == "")

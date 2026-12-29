@@ -18,6 +18,7 @@ const HOLD := 1.0
 
 var car: Car
 var traffic: Traffic
+var rivals: Rivals
 var camera: Camera3D
 var playing := false
 var explosion := Explosion.new()
@@ -65,7 +66,7 @@ func _add_frame() -> void:
 	_frames.append({
 		car = car.global_transform, steer = car.steer_angle, spin = car.wheel_spin,
 		travel = car.compression.duplicate(), speed = car.speed, rpm = car.rpm, gear = car.gear,
-		traffic = others,
+		traffic = others, rivals = rivals.snapshot() if rivals.is_inside_tree() else ([] as Array[Dictionary]),
 	})
 
 
@@ -155,6 +156,7 @@ func advance(delta: float) -> void:
 		# Do not smear a vehicle that was teleported between two frames.
 		var jumped := from.origin.distance_squared_to(to.origin) > 25.0
 		traffic.vehicles[k].visual.global_transform = to if jumped else from.interpolate_with(to, t)
+	rivals.pose(a.rivals, b.rivals, t)
 	explosion.advance(delta, at)
 	shown = { speed = a.speed, rpm = a.rpm, gear = a.gear }
 	_move_camera(at, delta)

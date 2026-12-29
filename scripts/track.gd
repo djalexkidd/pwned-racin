@@ -75,6 +75,10 @@ var distances := PackedFloat32Array()
 var length := 0.0
 var count := 0
 
+## Distance of the fork, the same on every route. Unused with a single route.
+var fork := 0.0
+## Side of the road the current route takes at the fork: -1 left, 1 right.
+var fork_side := 0.0
 ## Distances of the landmarks along the lap.
 var jump_start := ABSENT
 var jump_end := ABSENT

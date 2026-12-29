@@ -1,6 +1,6 @@
 class_name Car
 extends RigidBody3D
-## The player's car: four ray-cast wheels, slip-angle tyres sharing a friction
+## The player's car, and its rivals in a race: four ray-cast wheels, slip-angle tyres sharing a friction
 ## circle, a four-speed gearbox, and a steering torque for force feedback.
 
 signal crashed(reason: String)
@@ -73,6 +73,8 @@ enum Vibration { SURFACE, TYRES, ENGINE, JOLT }
 const LANDING_LIMIT := 9.0
 const IMPACT_LIMIT := 7.5
 const TRAFFIC_IMPACT_LIMIT := 4.0
+## Between two racing cars, head-on speed only: rubbing is part of racing.
+const CAR_IMPACT_LIMIT := 10.0
 
 var controls: Controls
 var settings: Settings
@@ -80,6 +82,9 @@ var settings: Settings
 var driver_override := {}
 var engine_on := false
 var crash_enabled := true
+var paint := Color("d01818")
+## Velocity before the current physics step, for the contacts it produces.
+var tick_velocity := Vector3.ZERO
 
 var speed := 0.0 # Signed, along the car.
 var rpm := IDLE_RPM
@@ -134,7 +139,7 @@ func _init() -> void:
 	continuous_cd = true
 	contact_monitor = true
 	max_contacts_reported = 8
-	collision_layer = 1
+	collision_layer = 2 # Not 1: suspension rays must never land on another car.
 	collision_mask = 1 | 2
 	var material := PhysicsMaterial.new()
 	material.friction = 0.35
@@ -145,7 +150,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	visual = VehicleModels.sports_car(Color("d01818"))
+	visual = VehicleModels.sports_car(paint)
 	visual.top_level = true
 	add_child(visual)
 	for child in visual.get_children():
@@ -174,6 +179,7 @@ func place(frame: Transform3D, lateral: float) -> void:
 	_current_transform = target
 	_previous_velocity = Vector3.ZERO
 	_previous_angular = Vector3.ZERO
+	tick_velocity = Vector3.ZERO
 	has_crashed = false
 	airborne_time = 0.0
 	_upside_down_time = 0.0
@@ -220,6 +226,7 @@ func pose_visual(at: Transform3D, steering: float, spin: float, travel: Array[fl
 func _physics_process(delta: float) -> void:
 	_previous_transform = _current_transform
 	_current_transform = global_transform
+	tick_velocity = linear_velocity
 	if freeze:
 		return
 	var steer_input := controls.steer
@@ -601,6 +608,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			if closing > TRAFFIC_IMPACT_LIMIT:
 				collider.knock(_previous_velocity)
 				_crash("TRAFFIC COLLISION")
+			continue
+		if collider is Car:
+			var bump: float = absf((tick_velocity - collider.tick_velocity).dot(normal))
+			_jolt = maxf(_jolt, clampf(bump / CAR_IMPACT_LIMIT, 0.0, 1.0))
+			if bump > CAR_IMPACT_LIMIT:
+				_crash("COLLISION")
 			continue
 		var impact := absf(velocity.dot(normal))
 		# Scraping the underbody on a bump or in the loop is not a crash.

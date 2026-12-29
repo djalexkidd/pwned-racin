@@ -1,8 +1,8 @@
 # Pwned Racin' - project guide
 
 Low-poly arcade/sim racing game inspired by *Hard Drivin'* (Atari, 1989), made with
-Godot 4.8 and GDScript. Three laps against the clock with checkpoints, two-way traffic,
-stunts, and an INSTANT REPLAY on every crash. Built around a Logitech G29 with real force
+Godot 4.8 and GDScript. Two modes: TIME TRIAL (three laps against the clock with checkpoints and
+two-way traffic) and RACE (three laps against seven computer-driven cars). Stunts, and an INSTANT REPLAY on every crash. Built around a Logitech G29 with real force
 feedback. `README.md` holds the player-facing side (controls table, tips); this file is for
 whoever changes the code.
 
@@ -18,7 +18,6 @@ whoever changes the code.
 - Typed GDScript, tabs, `##` doc comments on classes and non-obvious members, tuning values as
   named constants at the top of the file.
 - 1 unit = 1 metre, speeds in m/s, forward is -Z. Physics runs at 120 Hz (Jolt).
-- Not a git repository so far.
 
 ## Commands
 
@@ -37,12 +36,13 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `clutch_test` | N/D lever in automatic. Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
 | `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
+| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--seed=N`, `--skip-race`, `--race-only` |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
 | `harddrivin_test` | Circuit selection; dimensions, continuous road, fork, respawn of the Hard Drivin' circuit |
 | `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin` for that circuit |
 | `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
-| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`). Needs a display |
+| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--race`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
 
 - Always pass `--no-wheel` in automated runs, otherwise the game grabs and moves the real wheel.
@@ -78,6 +78,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `harddrivin_track.gd`, `harddrivin_data.gd` | The arcade circuit (extends `Track`) and its road joints |
 | `track.gd` | Base class and original circuit: generates the road, its collision, the traffic path, `locate()`, respawn points |
 | `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
+| `rivals.gd`, `rival_driver.gd` | The seven opponents of the RACE mode: grid, ranking, recovery; their autopilot |
 | `replay.gd` | Records the last seconds, plays them back from the side |
 | `explosion.gd` | Fireball, wreckage, flames and smoke of the car in the replay |
 | `autopilot.gd` | Drives the car seen in the aerial title view, the car after the finish, and the tests |
@@ -145,7 +146,8 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   The engine has its own inertia and is coupled by a progressive clutch (`CLUTCH_GRIPS`,
   `CLUTCH_OPEN`); it stalls below `STALL_RPM`. It restarts with the clutch down or in neutral.
 - After a crash the engine is off in both modes (`cut_engine()`) and "TURN KEY TO START" shows. The
-  race clock keeps running while restarting. A manual reset leaves the engine on.
+  race clock keeps running while restarting. Any `respawn()` does the same: manual reset, or being off the road
+  for too long.
 
 ### Wheel and force feedback
 
@@ -182,12 +184,26 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - While the announcer speaks, the replay is eased towards the audio clock. If there is too little
   footage before the crash, the first frame is held.
 
+### Race against rivals
+
+- `Main.mode` is `TIME_TRIAL` or `RACE`. A race has no clock, traffic, records, nor initials: `_set_rivals` swaps the traffic
+  (`Traffic.set_present`) for the `Rivals` node, which is only in the tree during races.
+- Rivals are real `Car`s driven by `RivalDriver` (an `Autopilot` that overtakes). They crash, and come back after `WRECK_TIME`.
+- They have their own `Track` instances, one per route, never in the tree: `use_route()` on the shared one would swap
+  the arrays under them. Each rival picks a route at random on every lap. `race_distance` makes routes comparable.
+- `hold()` freezes them during the replay only. During `CRASHED` and while the player turns the key, they go on.
+- A car put back on the road is a ghost for the other cars until it is moving and alone (`_make_ghost`).
+- Difficulty: `TOP_SPEEDS`, `SKILLS` (cornering), and `ELASTIC` (they ease off ahead of the player, push behind).
+  Above `SKILL_MAX` they slide off the road. About two wrecks per race on Hard Drivin' is normal.
+- Between racing cars only the closing speed counts (`CAR_IMPACT_LIMIT`): rubbing is allowed.
+- Cars are on collision layer 2, like traffic: suspension rays (mask 1) must not land on another car.
+
 ### Game rules
 
-- Start with `track.start_time` seconds, plus `track.extensions` at the checkpoints and the finish line.
-- Hall of fame: ten entries per table, one table for AUTO and one for STICK on each circuit. Finished races only,
+- TIME TRIAL: start with `track.start_time` seconds, plus `track.extensions` at the checkpoints and the finish line.
+- Hall of fame (TIME TRIAL only): ten entries per table, one table for AUTO and one for STICK on each circuit. Finished races only,
   ranked by time, score breaking ties. After the initials the tables are shown, then the main menu.
-- `credit.ogg` plays on START GAME and RACE AGAIN. The transmission (steering) and the
+- `credit.ogg` plays on TIME TRIAL, RACE and RACE AGAIN. The transmission (steering) and the
   circuit (up / down) are chosen on their own screen (10 s limit), never in the options. RESTART RACE keeps the current one.
 
 ## Traps already met

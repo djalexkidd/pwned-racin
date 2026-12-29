@@ -15,6 +15,7 @@ var player: Car
 var vehicles: Array[TrafficVehicle] = []
 var active := true
 
+var _garage: Array[TrafficVehicle] = [] # Out of the tree while there is no traffic.
 var _distances := PackedFloat32Array()
 var _length := 0.0
 
@@ -38,6 +39,26 @@ func _ready() -> void:
 		add_child(vehicle)
 		vehicles.append(vehicle)
 	reset()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for vehicle in _garage:
+			vehicle.free()
+
+
+## Takes every vehicle off the circuit, for the races against rivals, or brings them back.
+func set_present(present: bool) -> void:
+	if present:
+		for vehicle in _garage:
+			add_child(vehicle)
+		vehicles.append_array(_garage)
+		_garage.clear()
+	else:
+		for vehicle in vehicles:
+			remove_child(vehicle)
+		_garage.append_array(vehicles)
+		vehicles.clear()
 
 
 ## Spreads the vehicles evenly, keeping the start line clear.

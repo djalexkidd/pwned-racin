@@ -22,6 +22,8 @@ var persistent := true
 
 
 func load_from_disk() -> void:
+	if not persistent:
+		return
 	var file := ConfigFile.new()
 	if file.load(PATH) != OK:
 		return

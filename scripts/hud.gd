@@ -31,6 +31,9 @@ var gear := 1
 var automatic := true
 var time_left := 0.0
 var show_time := false
+var place := 0 # Rank in the race against rivals, 0 in time trial.
+var field_size := 0
+var show_place := false
 var score := 0
 var lap := 1
 var laps := 3
@@ -88,6 +91,8 @@ func _draw() -> void:
 	if show_time:
 		var color := YELLOW if time_left > 10.0 or fmod(time_left, 0.5) > 0.2 else RED
 		_centered(format_countdown(time_left), view.end.y - 14.0, 46, color)
+	if place > 0 and show_place:
+		_centered("%s / %d" % [ordinal(place), field_size], view.end.y - 14.0, 46, YELLOW)
 	if headline != "":
 		_centered(headline, 56.0, 46, Color.WHITE)
 	if menu_title == "": # A titled menu page takes the place of these texts.
@@ -128,6 +133,10 @@ func _centered(text: String, baseline: float, font_size: int, color: Color) -> v
 	draw_string(SERIF, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
+static func ordinal(rank: int) -> String:
+	return str(rank) + { 1: "ST", 2: "ND", 3: "RD" }.get(rank, "TH")
+
+
 static func format_time(seconds: float) -> String:
 	var hundredths := int(seconds * 100.0)
 	return "%d:%02d:%02d" % [hundredths / 6000, hundredths / 100 % 60, hundredths % 100]
@@ -153,7 +162,10 @@ func _draw_dash(top: float, height: float) -> void:
 	_plate(Rect2(5, 9, 142, 112))
 	_readout(Rect2(11, 15, 130, 31), "SCORE", str(score))
 	_readout(Rect2(11, 50, 130, 31), "LAP %d/%d TIME" % [mini(lap, laps), laps], format_time(lap_time))
-	_readout(Rect2(11, 85, 130, 31), "BEAT " + format_time(settings.best_laps[settings.circuit]), "TO CHALLENGE")
+	if place > 0:
+		_readout(Rect2(11, 85, 130, 31), "POSITION", "%d/%d" % [place, field_size])
+	else:
+		_readout(Rect2(11, 85, 130, 31), "BEAT " + format_time(settings.best_laps[settings.circuit]), "TO CHALLENGE")
 
 	# Small gauges.
 	var strain := clampf(rpm / Car.REDLINE, 0.0, 1.0)
