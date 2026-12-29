@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "racing_wheel_init"
+compatibility_minimum = "4.4"
+
+[libraries]
+
+linux.x86_64 = "res://addons/racing_wheel/bin/libracing_wheel.linux.x86_64.so"
+linux.arm64 = "res://addons/racing_wheel/bin/libracing_wheel.linux.aarch64.so"

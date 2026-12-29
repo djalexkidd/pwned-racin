@@ -1,0 +1,168 @@
+# Pwned Racin' - project guide
+
+Low-poly arcade/sim racing game inspired by *Hard Drivin'* (Atari, 1989), made with
+Godot 4.8 and GDScript. Three laps against the clock with checkpoints, two-way traffic,
+stunts, and an INSTANT REPLAY on every crash. Built around a Logitech G29 with real force
+feedback. `README.md` holds the player-facing side (controls table, tips); this file is for
+whoever changes the code.
+
+## Conventions
+
+- The user speaks French: answer in French. Code, comments and in-game text are in **English**.
+- Look: 3D low-poly, flat single-colour surfaces, no textures. References are in `inspirations/`
+  (`game.png`, `game-instant-replay.png`, `transmission.jpg`): check them before changing visuals.
+- Fonts: `PressStart.ttf` for the dashboard and small arcade text, `LiberationSerif-Regular.ttf`
+  for big titles, messages, menus and the countdown.
+- Everything is generated in code: meshes, scenery, UI and all sounds except the `.ogg` files in
+  `assets/sounds/`. `scenes/main.tscn` only holds the `Main` node.
+- Typed GDScript, tabs, `##` doc comments on classes and non-obvious members, tuning values as
+  named constants at the top of the file.
+- 1 unit = 1 metre, speeds in m/s, forward is -Z. Physics runs at 120 Hz (Jolt).
+- Not a git repository so far.
+
+## Commands
+
+```sh
+godot --path .                          # play
+godot --headless --path . --import      # after adding files or a class_name; also shows parse errors
+addons/racing_wheel/build.sh            # rebuild the wheel extension (C compiler + kernel headers)
+
+# Tests: quit with a non-zero code on failure. --fixed-fps runs them faster than real time.
+godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
+```
+
+| Test | Covers |
+| --- | --- |
+| `menu_test` | Menus, transmission screen, pause, replay skip, missed loop, time up |
+| `clutch_test` | Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
+| `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
+| `hall_test` | Ranking, separate tables, saving, initials entry |
+| `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
+| `stunt_test` | Prints survival of the jump, loop and bridge by speed (no pass/fail) |
+| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline |
+| `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
+| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay). Needs a display |
+| `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
+
+- Always pass `--no-wheel` in automated runs, otherwise the game grabs and moves the real wheel.
+- `race_test` uses random traffic. The autopilot is a modest driver and sometimes runs out of
+  time, so a `GAME_OVER` is not a regression by itself: run it a few times, or use `--no-traffic`.
+- Set `main.settings.persistent = false` before adding `Main` to the tree, so that tests never
+  overwrite the player's options, records or hall of fame.
+- To make traffic intangible in a test, set `vehicle.solid = false` (not the collision layers,
+  which `TrafficVehicle` manages itself).
+- A script with a parse error can make a test print errors forever: run `--import` first and cap
+  the output.
+- Screenshots without disturbing the desktop, with GPU rendering:
+  `kwin_wayland --virtual --width 1280 --height 720 --no-lockscreen --socket wl-test &`, then
+  `WAYLAND_DISPLAY=wl-test godot --display-driver wayland --audio-driver Dummy ...`; kill that kwin
+  process afterwards.
+
+## Architecture
+
+`Main` (`scripts/main.gd`) builds everything in `_ready()` and runs the state machine:
+
+    TITLE -> TRANSMISSION -> COUNTDOWN -> RACING -> FINISHED -> NAME_ENTRY -> HALL -> TITLE
+                                           |  ^ \-> GAME_OVER (time up)
+                                           v  |
+                                       CRASHED -> REPLAY          HALL also opens from TITLE
+
+| File | Role |
+| --- | --- |
+| `main.gd` | States, clock, checkpoints, respawn, menus (`_menu_items`, `_activate`, `_change_option`), cameras |
+| `car.gd` | Player physics, both gearboxes, crash rules, force feedback computation |
+| `controls.gd` | Merges wheel, gamepad and keyboard; `take(action)` for presses, `is_held(action)` |
+| `track.gd` | Generates the circuit, its collision, the traffic path, `locate()`, respawn points |
+| `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
+| `replay.gd` | Records the last seconds, plays them back from the side |
+| `autopilot.gd` | Drives the car seen in the aerial title view, the car after the finish, and the tests |
+| `hud.gd` | Dashboard, messages, menu drawing |
+| `transmission_screen.gd`, `hall_screen.gd` | Full-screen black pages, drawn under the HUD |
+| `windshield.gd` | Random glass cracks shown during `CRASHED` |
+| `hall_of_fame.gd`, `settings.gd` | Saved data (`user://hall_of_fame.cfg`, `user://settings.cfg`) |
+| `sfx.gd` | Synthesised sounds and `.ogg` playback |
+| `scenery.gd`, `vehicle_models.gd`, `mesh_builder.gd` | Scenery, vehicles, flat-shaded mesh helper |
+
+`World` (track, scenery, car, traffic) is pausable; `Main`, `Controls` and `Sfx` always process.
+
+### Track
+
+- A figure-eight of about 2.7 km. The plan is a polyline with rounded corners (`corners` in
+  `_build_centreline`), closed by the loop; then heights and banking are added.
+- In lap order: start (red-roofed house, gas station), under the bridge, trapezoid jump, banked
+  turn, bridge, loop, back to the start.
+- Distances along the lap (`s`) start at the finish line. `locate(pos, hint)` only searches near
+  the last index: this is what keeps the bridge crossing and the loop unambiguous.
+- The loop is a geodesic (constant slant), so holding the wheel straight goes through it. It needs
+  about 90 km/h. Skipping it stalls the progress and puts the car back before it.
+- Traffic takes a ground-level detour around the loop (`traffic_frames`).
+- The banked turn needs its long blends (`BANK_BLEND`): shorter ones threw the car in the air.
+- `curvature_at` is measured in plan view on purpose, so that slopes do not count as turns.
+- After changing the layout, check `respawn_distance`, the checkpoints, `Main.EXTENSIONS`, and run
+  `stunt_test` and `race_test`.
+
+### Car
+
+- `RigidBody3D` with four ray-cast suspensions and slip-angle tyres limited by a friction circle.
+- Crashes: landing above `LANDING_LIMIT` (the jump wrecks the car from about 80 km/h), impact above
+  `IMPACT_LIMIT`, traffic above `TRAFFIC_IMPACT_LIMIT`, or lying on the roof.
+- `driver_override` replaces the driver. It also disables the stick gearbox, stalling and the car's
+  force feedback.
+- **AUTO - NO CLUTCH**: shifts alone, ignores the lever and clutch; braking at a standstill reverses.
+- **STICK - MUST USE CLUTCH**: starts in neutral. Without the clutch, a gear is refused and grinds.
+  The engine has its own inertia and is coupled by a progressive clutch (`CLUTCH_GRIPS`,
+  `CLUTCH_OPEN`); it stalls below `STALL_RPM`. It restarts with the clutch down or in neutral.
+- After a crash the engine is off in both modes (`cut_engine()`) and "TURN KEY TO START" shows. The
+  race clock keeps running while restarting. A manual reset leaves the engine on.
+
+### Wheel and force feedback
+
+- Godot only supports rumble, hence `addons/racing_wheel`: a dependency-free C GDExtension
+  (class `RacingWheel`) using Linux evdev. The built `.so` is x86_64.
+- Force sign: positive pushes the wheel **right**. Verified on the real G29, whose evdev level is
+  inverted (`FORCE_SIGN`).
+- Until the wheel sends its first report the kernel shows 0 on every axis, which would read as all
+  pedals floored: `has_report()` guards against it. Released pedals read their maximum.
+- evdev axes: 0 steering, 1 clutch, 2 throttle, 5 brake. Buttons are counted from 0 in the code.
+- The ignition key is the Enter button inside the red dial, "button 24" for the user (index 23).
+  Index 24 (PS) is accepted too, in case of a numbering mix-up. Cross only validates menus.
+- `Main._set_state` zeroes the force, so none carries over to the next screen. A state that wants
+  force (transmission centring, initials notches) sets it on each physics tick.
+
+### Crash and replay
+
+- Crash -> `CRASHED` (1.3 s still recorded, driver view with a cracked windshield, no text) -> `REPLAY` -> respawn with the engine off. The clock is
+  stopped from the crash to the end of the replay.
+- `instant-replay.ogg` plays during the replay. A random `pwnedN.ogg` starts early so that the shouted,
+  saturated word "PWNED" lands exactly on the impact; its time in each file is in `Sfx.PWNED_WORD`.
+  Any new or edited file needs its value measured.
+- While the announcer speaks, the replay is eased towards the audio clock. If there is too little
+  footage before the crash, the first frame is held.
+
+### Game rules
+
+- Start with `START_TIME` seconds, plus `EXTENSIONS` at the three checkpoints and the finish line.
+- Hall of fame: ten entries per table, one table for AUTO and one for STICK. Finished races only,
+  ranked by time, score breaking ties. After the initials the tables are shown, then the main menu.
+- `credit.ogg` plays on START GAME and RACE AGAIN. The transmission is chosen on its own screen
+  (10 s limit), never in the options. RESTART RACE keeps the current one.
+
+## Traps already met
+
+- Moving a frozen kinematic body **sweeps** it instead of teleporting it: relocated traffic must stay
+  a ghost for a few ticks (`GHOST_TICKS`), or it hits the respawning car.
+- A crash can happen before any replay frame is recorded: `mark_crash` adds one, otherwise the game
+  stays stuck in `CRASHED`.
+- `-a.basis.z.method()` negates the *result* of the method: use parentheses or a variable.
+- Setting `stream` on an `AudioStreamPlayer` stops it: sounds that must not be cut (credit, jingle,
+  pwned) have their own player.
+- Vehicle visuals are top-level nodes interpolated by hand, because the replay poses them itself.
+- Opening and closing every `/dev/input/event*` takes about 170 ms, so `open_wheel` identifies devices
+  through sysfs and only opens a real wheel. It is searched once, at startup: no hotplug, on purpose.
+- The camera uses an off-centre frustum (`_set_lens`) to centre the view above the dashboard.
+
+## Not verified on real hardware
+
+These were only tested with simulated input or silent audio: force feedback feel while driving,
+pedal axis assignment, button numbers, H-pattern shifter, shift LEDs, clutch bite point, initials
+notches, and the balance of all sounds by ear. Ask the user before assuming they are right.

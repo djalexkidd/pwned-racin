@@ -1,0 +1,93 @@
+class_name Autopilot
+extends RefCounted
+## Simple driver used by the title screen demo and by the automated tests.
+
+var track: Track
+var car: Car
+var traffic: Traffic
+## Scales cornering speed; above 1 it starts driving recklessly.
+var skill := 0.85
+var top_speed := 45.0
+var respect_jump := true
+
+var _lateral := 2.75
+var _hint := 0
+
+
+func _init(on_track: Track, with_car: Car, among: Traffic) -> void:
+	track = on_track
+	car = with_car
+	traffic = among
+
+
+func restart(s: float) -> void:
+	_hint = track.index_at(s)
+
+
+func drive(delta: float) -> Dictionary:
+	var here := track.locate(car.global_position, _hint)
+	_hint = here.index
+	var speed := maxf(car.speed, 0.0)
+	var in_loop: bool = here.s > track.loop_start - 25.0 and here.s < track.loop_end + 10.0
+
+	# Traffic: change lanes when that is safe, otherwise follow.
+	var lane := 2.75
+	var limit := top_speed
+	if not in_loop:
+		var blocked := _nearest(1.0, speed, 4.0 + speed * 1.7)
+		if blocked.gap < INF:
+			if _nearest(-1.0, speed, 45.0 + speed * 3.0).gap == INF and here.s < track.loop_start - 160.0:
+				lane = -2.75
+			else:
+				limit = minf(limit, blocked.speed + maxf(blocked.gap - 9.0, -4.0) * 0.6)
+	else:
+		lane = 0.0
+	if here.s > track.loop_start - 100.0 and here.s < track.loop_end:
+		lane = 0.0
+	_lateral = move_toward(_lateral, lane, 4.5 * delta)
+
+	# Look at the road ahead for curves and stunts.
+	var d := 0.0
+	while d < 25.0 + speed * 2.2:
+		var s := track.wrap_distance(here.s + d)
+		var allowed := top_speed
+		if s > track.loop_start - 20.0 and s < track.loop_end + 5.0:
+			allowed = 36.0
+		elif respect_jump and s > track.jump_start - 4.0 and s < track.jump_end:
+			allowed = 13.0
+		elif s > track.bank_start and s < track.bank_end:
+			allowed = 32.0
+		else:
+			var bend := absf(track.curvature_at(s))
+			if bend > 0.002:
+				allowed = sqrt(9.8 * 1.05 * skill / bend)
+		limit = minf(limit, sqrt(allowed * allowed + 2.0 * 6.0 * d))
+		d += 8.0
+
+	# Pure pursuit steering.
+	var reach := clampf(5.0 + speed * 0.42, 6.0, 26.0)
+	if in_loop:
+		reach = 7.0
+	var target := track.frame_at(here.s + reach)
+	var local := car.global_transform.affine_inverse() * (target.origin + target.basis.x * _lateral)
+	var angle := atan2(2.0 * local.x * 2.55, local.x * local.x + local.z * local.z)
+	var lock := deg_to_rad(lerpf(32.0, 15.0, sqrt(clampf(speed / 50.0, 0.0, 1.0))))
+	return {
+		steer = clampf(angle * 1.15 / lock, -1.0, 1.0),
+		throttle = clampf((limit - speed) * 0.5, 0.0, 1.0),
+		brake = clampf((speed - limit - 0.7) * 0.3, 0.0, 1.0),
+	}
+
+
+## Closest vehicle of a lane within `distance` ahead of the car.
+func _nearest(lane: float, _speed: float, distance: float) -> Dictionary:
+	var best := { gap = INF, speed = 0.0 }
+	var inverse := car.global_transform.affine_inverse()
+	for vehicle in traffic.vehicles:
+		var local := inverse * vehicle.global_position
+		if vehicle.lane != lane or local.z > 3.0 or -local.z > distance or absf(local.x) > 14.0:
+			continue
+		var gap := -local.z - vehicle.size.z * 0.5
+		if gap < best.gap:
+			best = { gap = gap, speed = vehicle.current_speed }
+	return best

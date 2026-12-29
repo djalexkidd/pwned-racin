@@ -1,0 +1,579 @@
+class_name Car
+extends RigidBody3D
+## The player's car: four ray-cast wheels, slip-angle tyres sharing a friction
+## circle, a four-speed gearbox, and a steering torque for force feedback.
+
+signal crashed(reason: String)
+signal stalled_out
+## A gear was refused because the clutch pedal was not down.
+signal gears_ground
+
+const WHEEL_RADIUS := 0.32
+const WHEEL_X := 0.78
+const FRONT_Z := -1.3
+const REAR_Z := 1.25
+const HARDPOINT_Y := 0.05
+const SUSPENSION_LENGTH := 0.35
+const RAY_MARGIN := 0.5
+const SPRING := 45000.0
+const DAMPER := 4200.0
+const BUMP_START := 0.17
+const BUMP_SPRING := 420000.0
+const RIDE_HEIGHT := 0.55
+
+const FRONT_GRIP := 1.12
+const REAR_GRIP := 1.24
+const GRASS_GRIP := 0.55
+const TYRE_STIFFNESS := 11.0
+const TYRE_SHAPE := 1.5
+const MAX_LOAD := 11000.0 # Grip stops growing with load beyond this.
+
+const GEAR_RATIOS: Array[float] = [0.0, 11.0, 7.0, 5.0, 3.6]
+const REVERSE_RATIO := 11.0
+const IDLE_RPM := 900.0
+const REDLINE := 7200.0
+const PEAK_TORQUE := 430.0
+const ENGINE_INERTIA := 0.25
+const STALL_RPM := 420.0
+const CLUTCH_TORQUE := 600.0
+## Pedal travel over which the clutch bites: fully gripping below the first
+## value, fully open above the second.
+const CLUTCH_GRIPS := 0.25
+const CLUTCH_OPEN := 0.7
+## How far down the pedal must be to change gear.
+const CLUTCH_SHIFT := 0.6
+## Beyond this force the rear tyres spin instead of dragging the engine down.
+const TRACTION := 9500.0
+const STARTER_TIME := 0.7
+const BRAKE_FORCE := 17000.0
+const DRAG := 0.7
+const ROLLING := 160.0
+
+const LANDING_LIMIT := 9.0
+const IMPACT_LIMIT := 7.5
+const TRAFFIC_IMPACT_LIMIT := 4.0
+
+var controls: Controls
+var settings: Settings
+## When set, replaces the driver: {steer, throttle, brake}.
+var driver_override := {}
+var engine_on := false
+var crash_enabled := true
+
+var speed := 0.0 # Signed, along the car.
+var rpm := IDLE_RPM
+var stalled := false # The engine is dead and needs the ignition key.
+var gear := 1 # -1 is reverse, 0 neutral.
+var steer_angle := 0.0
+var grounded_wheels := 0
+var on_grass := false
+var slip := 0.0 # 0 to 1, for tyre noise.
+var airborne_time := 0.0
+var has_crashed := false
+var compression: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var wheel_spin := 0.0
+var visual: Node3D
+
+var _wheel_nodes: Array[Node3D] = []
+var _previous_transform := Transform3D.IDENTITY
+var _current_transform := Transform3D.IDENTITY
+var _previous_velocity := Vector3.ZERO
+var _previous_angular := Vector3.ZERO
+var _shift_timer := 0.0
+var _starter := 0.0
+var _refused_gear := 99 # Lever position already reported as ground.
+var _reverse_timer := 0.0
+var _upside_down_time := 0.0
+var _aligning := 0.0
+## Last force sent to the wheel, -1 (left) to 1 (right), before the strength setting.
+var wheel_force := 0.0
+var _jolt := 0.0
+var _time := 0.0
+
+
+func _init() -> void:
+	name = "Car"
+	mass = 1200.0
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, -0.08, 0)
+	inertia = Vector3(1900, 2100, 650)
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp = 0.25
+	can_sleep = false
+	continuous_cd = true
+	contact_monitor = true
+	max_contacts_reported = 8
+	collision_layer = 1
+	collision_mask = 1 | 2
+	var material := PhysicsMaterial.new()
+	material.friction = 0.35
+	material.bounce = 0.1
+	physics_material_override = material
+	_add_box(Vector3(0, -0.02, 0), Vector3(1.8, 0.56, 4.2))
+	_add_box(Vector3(0, 0.42, 0.25), Vector3(1.4, 0.4, 1.8))
+
+
+func _ready() -> void:
+	visual = VehicleModels.sports_car(Color("d01818"))
+	visual.top_level = true
+	add_child(visual)
+	for child in visual.get_children():
+		if child.has_meta(&"wheel"):
+			_wheel_nodes.append(child)
+
+
+func _add_box(at: Vector3, size: Vector3) -> void:
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	shape.position = at
+	add_child(shape)
+
+
+## Puts the car at rest on a road frame, `lateral` metres right of the centre.
+func place(frame: Transform3D, lateral: float) -> void:
+	var target := frame.translated_local(Vector3(lateral, RIDE_HEIGHT, 0))
+	freeze = false
+	global_transform = target
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, target)
+	_previous_transform = target
+	_current_transform = target
+	_previous_velocity = Vector3.ZERO
+	_previous_angular = Vector3.ZERO
+	has_crashed = false
+	airborne_time = 0.0
+	_upside_down_time = 0.0
+	gear = 1 if settings.automatic else 0
+	stalled = false
+	_starter = 0.0
+	rpm = IDLE_RPM
+	speed = 0.0
+	wheel_force = 0.0
+	_jolt = 0.0
+
+
+## Smooth transform for rendering between two physics ticks.
+func render_transform() -> Transform3D:
+	return _previous_transform.interpolate_with(_current_transform, Engine.get_physics_interpolation_fraction())
+
+
+func render() -> void:
+	pose_visual(render_transform(), steer_angle, wheel_spin, compression)
+
+
+## Also used by the replay to show recorded states.
+func pose_visual(at: Transform3D, steering: float, spin: float, travel: Array[float]) -> void:
+	visual.global_transform = at
+	for i in _wheel_nodes.size():
+		var wheel := _wheel_nodes[i]
+		wheel.position.y = HARDPOINT_Y - SUSPENSION_LENGTH + clampf(travel[i], 0.0, 0.26)
+		wheel.basis = Basis(Vector3.UP, -steering if i < 2 else 0.0) * Basis(Vector3.RIGHT, -spin)
+
+
+func _physics_process(delta: float) -> void:
+	_time += delta
+	_previous_transform = _current_transform
+	_current_transform = global_transform
+	if freeze:
+		return
+	var steer_input := controls.steer
+	var throttle := controls.throttle
+	var brake := controls.brake
+	var handbrake := controls.handbrake
+	if not driver_override.is_empty():
+		steer_input = driver_override.steer
+		throttle = driver_override.throttle
+		brake = driver_override.brake
+		handbrake = false
+	if has_crashed:
+		throttle = 0.0
+		brake = 0.3
+		handbrake = false
+	elif not engine_on:
+		# Revving on the start line is allowed, moving is not.
+		brake = 1.0
+
+	var basis := global_basis
+	speed = linear_velocity.dot(-basis.z)
+	_update_steering(steer_input)
+	var stick := uses_stick()
+	if not driver_override.is_empty():
+		stalled = false
+	if stick and not has_crashed:
+		_update_stick()
+	elif engine_on and not has_crashed and not stalled and driver_override.is_empty():
+		_update_gearbox(throttle, brake, delta)
+	elif not driver_override.is_empty():
+		_automatic_shift(delta)
+	if gear < 0 and not stick:
+		# In automatic reverse the pedals swap roles.
+		var swapped := throttle
+		throttle = brake
+		brake = swapped
+	var drive := 0.0
+	if stalled and not has_crashed:
+		drive = _dead_engine_force(delta)
+	elif stick and not has_crashed:
+		drive = _stick_force(throttle, delta)
+	elif engine_on or has_crashed:
+		drive = _engine_force(throttle, delta)
+	else:
+		drive = _idle_rev(throttle, delta)
+	_update_wheels(drive, brake, handbrake, delta)
+
+	var v := linear_velocity
+	apply_central_force(-v * v.length() * DRAG - v.limit_length(1.0) * ROLLING)
+	if grounded_wheels > 0:
+		apply_central_force(-basis.y * minf(speed * speed, 3000.0) * 1.1)
+	wheel_spin = fposmod(wheel_spin + speed / WHEEL_RADIUS * delta, TAU)
+	_update_force_feedback(delta)
+
+
+func _update_steering(input: float) -> void:
+	# Less lock at speed keeps the car driveable, more so for on/off devices.
+	var fast := clampf(absf(speed) / 50.0, 0.0, 1.0)
+	var lock := lerpf(32.0, 15.0, sqrt(fast))
+	if not controls.analog_wheel and driver_override.is_empty():
+		lock = lerpf(30.0, 5.0, sqrt(fast))
+	steer_angle = deg_to_rad(lock) * input
+
+
+# ------------------------------------------------------------------ gearbox
+
+## True when the player shifts and works the clutch.
+func uses_stick() -> bool:
+	return not settings.automatic and driver_override.is_empty()
+
+
+func needs_clutch_to_start() -> bool:
+	return uses_stick() and gear != 0 and controls.clutch < CLUTCH_SHIFT
+
+
+## Leaves the car with its engine off, waiting for the ignition key.
+func cut_engine() -> void:
+	stalled = true
+	_starter = 0.0
+	rpm = 0.0
+
+
+## Turns the ignition key. Returns false when the car is in gear with the clutch up.
+func start_engine() -> bool:
+	if not stalled or _starter > 0.0:
+		return true
+	if needs_clutch_to_start():
+		return false
+	_starter = STARTER_TIME
+	return true
+
+
+## Stick: every gear needs the clutch down, only neutral can be reached without.
+func _update_stick() -> void:
+	var wanted := gear
+	if controls.has_shifter:
+		wanted = controls.shifter_gear
+	elif controls.take(&"shift_up"):
+		wanted = mini(gear + 1, GEAR_RATIOS.size() - 1)
+	elif controls.take(&"shift_down"):
+		wanted = maxi(gear - 1, -1)
+	if wanted == gear:
+		_refused_gear = 99
+		return
+	if wanted == 0:
+		gear = 0
+	elif controls.clutch >= CLUTCH_SHIFT and (wanted > 0 or speed < 3.0):
+		gear = wanted
+		_refused_gear = 99
+	else:
+		# The lever left the old gear but the new one will not go in.
+		if controls.has_shifter:
+			gear = 0
+		if _refused_gear != wanted:
+			_refused_gear = wanted
+			gears_ground.emit()
+		if not controls.has_shifter:
+			_refused_gear = 99
+
+
+func _dead_engine_force(delta: float) -> float:
+	if _starter > 0.0:
+		_starter -= delta
+		rpm = 250.0
+		if _starter <= 0.0:
+			stalled = false
+			rpm = IDLE_RPM
+		return 0.0
+	rpm = move_toward(rpm, 0.0, 2500.0 * delta)
+	if not uses_stick():
+		return 0.0
+	# A dead engine still holds the car back when it is left in gear.
+	return -clampf(speed, -1.0, 1.0) * 60.0 * absf(_ratio(gear)) / WHEEL_RADIUS * _clutch_grip()
+
+
+## Stick: the engine spins on its own and the clutch, slipping or locked, pulls
+## it and the wheels to the same speed. Returns the force at the driven wheels.
+func _stick_force(throttle: float, delta: float) -> float:
+	var ratio := _ratio(gear) * signf(gear) / WHEEL_RADIUS
+	var offset := (rpm - 5000.0) / 5500.0
+	var torque := PEAK_TORQUE * (1.0 - offset * offset * 0.9) * throttle if rpm < REDLINE else 0.0
+	torque -= 45.0 * (1.0 - throttle) * rpm / 3000.0
+	torque += clampf((IDLE_RPM + 60.0 - rpm) * 0.6, 0.0, 120.0) # Idle control.
+	var spin := rpm * TAU / 60.0 + torque / ENGINE_INERTIA * delta
+	var transmitted := 0.0
+	if gear != 0:
+		var capacity := minf(CLUTCH_TORQUE, TRACTION / absf(ratio)) * _clutch_grip()
+		transmitted = clampf((spin - speed * ratio) * ENGINE_INERTIA / delta, -capacity, capacity)
+		spin -= transmitted / ENGINE_INERTIA * delta
+	rpm = clampf(spin * 60.0 / TAU, 0.0, REDLINE + 800.0)
+	if rpm < STALL_RPM:
+		stalled = true
+		stalled_out.emit()
+	return transmitted * ratio
+
+
+## Share of the clutch's strength available at the current pedal position.
+func _clutch_grip() -> float:
+	return 1.0 - smoothstep(CLUTCH_GRIPS, CLUTCH_OPEN, controls.clutch)
+
+
+func _update_gearbox(throttle: float, brake: float, delta: float) -> void:
+	_shift_timer = maxf(_shift_timer - delta, 0.0)
+	controls.take(&"shift_up")
+	controls.take(&"shift_down")
+	# Automatic: hold the brake at a standstill to reverse, throttle to leave it.
+	if gear > 0:
+		_reverse_timer = _reverse_timer + delta if brake > 0.3 and throttle < 0.1 and speed < 0.6 else 0.0
+		if _reverse_timer > 0.45:
+			_set_gear(-1)
+			_reverse_timer = 0.0
+		else:
+			_automatic_shift(0.0)
+	elif throttle > 0.1 and speed > -0.8:
+		_set_gear(1)
+
+
+func _automatic_shift(delta: float) -> void:
+	_shift_timer = maxf(_shift_timer - delta, 0.0)
+	if _shift_timer > 0.0 or grounded_wheels == 0:
+		return
+	if gear < 1:
+		_set_gear(1)
+	elif gear < GEAR_RATIOS.size() - 1 and _rpm_in(gear) > 6700.0:
+		_set_gear(gear + 1)
+	elif gear > 1 and _rpm_in(gear - 1) < 5400.0:
+		_set_gear(gear - 1)
+
+
+func _set_gear(value: int) -> void:
+	if value != gear:
+		gear = value
+		_shift_timer = 0.22
+
+
+func _rpm_in(which: int) -> float:
+	return absf(speed) / WHEEL_RADIUS * _ratio(which) * 60.0 / TAU
+
+
+func _ratio(which: int) -> float:
+	return REVERSE_RATIO if which < 0 else GEAR_RATIOS[which]
+
+
+## Updates the engine speed and returns the force available at the driven wheels.
+func _engine_force(throttle: float, delta: float) -> float:
+	if gear == 0:
+		_idle_rev(throttle, delta)
+		return 0.0
+	var wheel_rpm := _rpm_in(gear)
+	# A slipping clutch lets the engine rev when pulling away.
+	var launch := IDLE_RPM + throttle * 2900.0
+	rpm = lerpf(rpm, clampf(maxf(wheel_rpm, launch), IDLE_RPM, REDLINE + 300.0), 1.0 - exp(-18.0 * delta))
+	if _shift_timer > 0.12:
+		return 0.0
+	var offset := (rpm - 5000.0) / 5500.0
+	var torque := PEAK_TORQUE * (1.0 - offset * offset * 0.9) * throttle
+	if wheel_rpm > REDLINE:
+		torque = 0.0
+	torque -= 45.0 * (1.0 - throttle) * clampf(wheel_rpm / 3000.0, 0.0, 1.5)
+	if has_crashed:
+		torque = 0.0
+	return torque * _ratio(gear) / WHEEL_RADIUS * signf(gear)
+
+
+func _idle_rev(throttle: float, delta: float) -> float:
+	rpm = lerpf(rpm, lerpf(IDLE_RPM, REDLINE, throttle), 1.0 - exp(-6.0 * delta))
+	return 0.0
+
+
+# ------------------------------------------------------------------- wheels
+
+func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -> void:
+	var space := get_world_3d().direct_space_state
+	var basis := global_basis
+	var up := basis.y
+	var com := global_transform * center_of_mass
+	var was_airborne := airborne_time
+	var landing_speed := 0.0
+	var front_lateral := 0.0
+	var max_slip := 0.0
+	grounded_wheels = 0
+	on_grass = false
+	for i in 4:
+		var front := i < 2
+		var local := Vector3(WHEEL_X if i % 2 == 1 else -WHEEL_X, HARDPOINT_Y, FRONT_Z if front else REAR_Z)
+		var hardpoint := global_transform * local
+		var query := PhysicsRayQueryParameters3D.create(hardpoint + up * RAY_MARGIN,
+				hardpoint - up * (SUSPENSION_LENGTH + WHEEL_RADIUS), 1, [get_rid()])
+		var hit := space.intersect_ray(query)
+		if hit.is_empty() or hit.normal.dot(up) < 0.3:
+			compression[i] = move_toward(compression[i], 0.0, delta * 3.0)
+			continue
+		grounded_wheels += 1
+		var point: Vector3 = hit.position
+		var normal: Vector3 = hit.normal
+		var grass: bool = hit.collider.get_meta(&"surface", &"") == &"grass"
+		on_grass = on_grass or grass
+		var velocity := linear_velocity + angular_velocity.cross(point - com)
+		landing_speed = maxf(landing_speed, -velocity.dot(normal))
+
+		# Suspension.
+		var travel := SUSPENSION_LENGTH + WHEEL_RADIUS + RAY_MARGIN - (hardpoint + up * RAY_MARGIN).distance_to(point)
+		travel = maxf(travel, 0.0)
+		var load := SPRING * travel - DAMPER * velocity.dot(normal)
+		if travel > BUMP_START:
+			load += BUMP_SPRING * (travel - BUMP_START)
+		load = clampf(load, 0.0, 70000.0)
+		compression[i] = travel
+
+		# Anti-roll bar: shift load towards the more compressed side.
+		var other := compression[i + 1 if i % 2 == 0 else i - 1]
+		if other > 0.0:
+			load = maxf(load + (travel - other) * 14000.0, 0.0)
+		apply_force(normal * load, point - global_position)
+
+		# Tyre axes in the contact plane.
+		var heading := -basis.z
+		if front:
+			heading = heading.rotated(up, -steer_angle)
+		var side := heading.cross(normal).normalized()
+		var forward := normal.cross(side)
+		var v_long := velocity.dot(forward)
+		var v_side := velocity.dot(side)
+		var grip := FRONT_GRIP if front else REAR_GRIP
+		if grass:
+			grip *= GRASS_GRIP
+		if handbrake and not front:
+			grip *= 0.55
+		var limit := grip * minf(load, MAX_LOAD)
+
+		# Sideways force, never more than needed to stop the slide this tick.
+		var slip_angle := atan2(v_side, absf(v_long) + 0.8)
+		var lateral := -limit * sin(TYRE_SHAPE * atan(TYRE_STIFFNESS * slip_angle))
+		var share := mass * 0.25 / delta * 0.6
+		lateral = clampf(lateral, -absf(v_side) * share, absf(v_side) * share)
+
+		# Drive goes to the rear, braking is biased to the front.
+		var longitudinal := 0.0 if front else drive * 0.5
+		var stopping := BRAKE_FORCE * brake * (0.31 if front else 0.19)
+		if handbrake and not front:
+			stopping = BRAKE_FORCE * 0.5
+		if grass:
+			stopping += load * 0.09
+		longitudinal -= clampf(v_long * share, -stopping, stopping)
+		longitudinal = clampf(longitudinal, -limit * 0.92, limit * 0.92)
+
+		var total := sqrt(longitudinal * longitudinal + lateral * lateral)
+		if total > limit and total > 0.0:
+			longitudinal *= limit / total
+			lateral *= limit / total
+		if absf(v_long) > 3.0:
+			max_slip = maxf(max_slip, (absf(slip_angle) - 0.1) * 5.0)
+			if handbrake and not front:
+				max_slip = 1.0
+		# Applied slightly above the ground to tame body roll.
+		apply_force(forward * longitudinal + side * lateral, point + up * 0.2 - global_position)
+
+		if front:
+			# Pneumatic trail collapses as the tyre saturates: the wheel goes light.
+			var trail := 0.25 + 0.75 * clampf(1.0 - absf(slip_angle) / 0.28, 0.0, 1.0)
+			front_lateral += lateral * trail
+
+	slip = lerpf(slip, clampf(max_slip, 0.0, 1.0), 0.2)
+	_aligning = front_lateral / 7500.0
+	if grounded_wheels == 0:
+		airborne_time += delta
+	else:
+		if was_airborne > 0.2:
+			_jolt = clampf(landing_speed / 8.0, 0.0, 1.0)
+			if landing_speed > LANDING_LIMIT:
+				_crash("HARD LANDING")
+		airborne_time = 0.0
+	_check_rollover(delta)
+
+
+# ------------------------------------------------------------------ crashes
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	for i in state.get_contact_count():
+		var collider := state.get_contact_collider_object(i)
+		var normal := state.get_contact_local_normal(i)
+		var arm := state.get_contact_collider_position(i) - state.transform.origin
+		var velocity := _previous_velocity + _previous_angular.cross(arm)
+		if collider is TrafficVehicle:
+			var closing: float = (_previous_velocity - collider.velocity).length()
+			if closing > TRAFFIC_IMPACT_LIMIT:
+				collider.knock(_previous_velocity)
+				_crash("TRAFFIC COLLISION")
+			continue
+		var impact := absf(velocity.dot(normal))
+		# Scraping the underbody on a bump or in the loop is not a crash.
+		var limit := IMPACT_LIMIT if absf(normal.dot(state.transform.basis.y)) < 0.7 else LANDING_LIMIT + 3.0
+		if impact > limit:
+			_crash("CRASH")
+	_previous_velocity = state.linear_velocity
+	_previous_angular = state.angular_velocity
+
+
+func _check_rollover(delta: float) -> void:
+	if grounded_wheels == 0 and linear_velocity.length() < 12.0 and get_contact_count() > 0:
+		_upside_down_time += delta
+		if _upside_down_time > 0.7:
+			_crash("ROLLOVER")
+	else:
+		_upside_down_time = 0.0
+
+
+func _crash(reason: String) -> void:
+	if has_crashed or not crash_enabled:
+		return
+	has_crashed = true
+	_jolt = 1.0
+	crashed.emit(reason)
+
+
+# ----------------------------------------------------------- force feedback
+
+func _update_force_feedback(delta: float) -> void:
+	_jolt = move_toward(_jolt, 0.0, delta * 2.5)
+	if not driver_override.is_empty():
+		return
+	var moving := clampf(absf(speed) / 8.0, 0.0, 1.0)
+	var grip_ratio := grounded_wheels / 4.0
+	# Self-aligning torque: the front tyres want to point where the car is going.
+	var target := -_aligning * 0.85 * moving
+	# A light centring spring, strong enough to straighten the wheel when parked.
+	target -= controls.steer * lerpf(0.14, 0.08, moving) * maxf(grip_ratio, 0.25)
+	target -= clampf(controls.wheel_speed * 0.07, -0.3, 0.3)
+	# Virtual end stop when the wheel is turned beyond the chosen rotation.
+	target -= clampf(controls.overturn * 5.0, -0.45, 0.45)
+	if on_grass and moving > 0.0:
+		target += sin(_time * TAU * 17.0) * 0.16 * moving
+	if slip > 0.5 and not on_grass:
+		target += sin(_time * TAU * 28.0) * 0.05 * slip
+	target += sin(_time * TAU * 13.0) * _jolt * 0.8
+	wheel_force = lerpf(wheel_force, clampf(target, -1.0, 1.0), 0.6)
+	if Engine.get_physics_frames() % 2 == 0:
+		controls.set_force(wheel_force)
+		controls.set_leds(0 if rpm < 4500.0 else clampi(1 + int((rpm - 4500.0) / 520.0), 0, 5))
