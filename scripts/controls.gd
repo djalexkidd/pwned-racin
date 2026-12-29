@@ -3,30 +3,53 @@ extends Node
 ## Merges the force feedback wheel, a gamepad and the keyboard into one state.
 ## The wheel is read directly through the RacingWheel extension.
 
-# Linux evdev axes of the G29.
+# Axes numbered like Linux evdev, on every system.
 const AXIS_STEER := 0
-const AXIS_CLUTCH := 1
-const AXIS_GAS := 2
-const AXIS_BRAKE := 5
 const HAT_X := 16
 const HAT_Y := 17
 
-const WHEEL_BUTTONS := {
-	0: &"accept", # Cross
-	1: &"handbrake", # Square
-	2: &"back", # Circle
-	3: &"camera", # Triangle
-	4: &"shift_up", # Right paddle
-	5: &"shift_down", # Left paddle
-	8: &"reset", # Share
-	9: &"pause", # Options
-	23: &"accept", # Red dial press
+## Layout of the Logitech wheels, that of the G29. Buttons are counted from 0.
+const LOGITECH := {
+	gas = 2, brake = 5, clutch = 1,
+	buttons = {
+		0: [&"accept"], # Cross
+		1: [&"handbrake"], # Square
+		2: [&"back"], # Circle
+		3: [&"camera"], # Triangle
+		4: [&"shift_up"], # Right paddle
+		5: [&"shift_down"], # Left paddle
+		8: [&"reset"], # Share
+		9: [&"pause"], # Options
+		# Ignition key: the Enter button in the middle of the red dial. It is number 24
+		# when counting from 1; number 24 counting from 0 is accepted as well.
+		23: [&"accept", &"ignition"],
+		24: [&"ignition"],
+	},
+	# H-pattern shifter: button to gear, -1 is reverse.
+	gears = { 12: 1, 13: 2, 14: 3, 15: 4, 16: 4, 17: 4, 18: -1 },
+	key_name = "RED DIAL",
+	menu_help = "D-pad + X",
 }
-## Ignition key: the Enter button in the middle of the red dial. It is number 24
-## when counting from 1; number 24 counting from 0 is accepted as well.
-const KEY_BUTTONS: Array[int] = [23, 24]
-## H-pattern shifter: button to gear, -1 is reverse.
-const SHIFTER_GEARS := { 12: 1, 13: 2, 14: 3, 15: 4, 16: 4, 17: 4, 18: -1 }
+## Microsoft SideWinder Force Feedback Wheel: two pedals, no D-pad, two columns of three buttons.
+## A button that does something in the menus and something else on the road has two actions.
+const SIDEWINDER := {
+	gas = 1, brake = 5, clutch = -1,
+	buttons = {
+		0: [&"accept", &"ignition"], # A, right column from the top
+		1: [&"reset", &"back"], # B
+		2: [&"pause"], # C
+		3: [&"camera", &"up"], # X, left column from the top
+		4: [&"clutch"], # Y
+		5: [&"handbrake", &"down"], # Z
+		6: [&"shift_down", &"left"], # Left paddle
+		7: [&"shift_up", &"right"], # Right paddle
+	},
+	gears = {},
+	key_name = "BUTTON A",
+	menu_help = "X / Z, paddles, A",
+}
+## Layouts by USB ids (vendor << 16 | product), LOGITECH for the others.
+const LAYOUTS := { 0x045e0034: SIDEWINDER }
 
 const KEYS := {
 	KEY_ENTER: &"accept", KEY_KP_ENTER: &"accept", KEY_SPACE: &"handbrake", KEY_ESCAPE: &"pause",
@@ -57,6 +80,10 @@ var has_shifter := false
 ## True when steering comes from a real wheel, which needs no smoothing.
 var analog_wheel := false
 var wheel_connected := false
+## Degrees the connected wheel can turn, lock to lock.
+var wheel_travel := 900.0
+## Where its pedals and buttons are: LOGITECH or SIDEWINDER.
+var layout: Dictionary = LOGITECH
 ## Steering speed of the physical wheel, in full steering ranges per second.
 var wheel_speed := 0.0
 ## How far the wheel is turned past full lock, signed.
@@ -106,6 +133,14 @@ func _notification(what: int) -> void:
 ## Only called at startup: a wheel plugged in later needs a restart of the game.
 func _connect_wheel() -> void:
 	wheel_connected = _wheel != null and _wheel.open()
+	if wheel_connected:
+		layout = LAYOUTS.get(_wheel.get_product(), LOGITECH)
+		wheel_travel = _wheel.get_travel()
+
+
+## Degrees that give full steering: the option, or less if the wheel cannot turn that far.
+func steering_range() -> float:
+	return minf(settings.wheel_rotation, wheel_travel)
 
 
 func _physics_process(delta: float) -> void:
@@ -146,10 +181,6 @@ func _physics_process(delta: float) -> void:
 		gas = maxf(gas, Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT))
 		stop = maxf(stop, Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT))
 
-	# A button goes down at once but comes up gently, so that pulling away is possible.
-	_key_clutch = move_toward(_key_clutch, float(clutch_held), (12.0 if clutch_held else 1.8) * delta)
-	clutch = _key_clutch
-
 	if wheel_connected:
 		wheel_connected = _wheel.poll()
 		if not wheel_connected:
@@ -157,9 +188,13 @@ func _physics_process(delta: float) -> void:
 	if wheel_connected and _wheel.has_report() and focused:
 		analog_wheel = true
 		_read_wheel(delta)
-		gas = maxf(gas, _pedal(AXIS_GAS))
-		stop = maxf(stop, _pedal(AXIS_BRAKE))
-		clutch = maxf(clutch, _pedal(AXIS_CLUTCH))
+		gas = maxf(gas, _pedal(layout.gas))
+		stop = maxf(stop, _pedal(layout.brake))
+		clutch_held = clutch_held or _held.has(&"clutch")
+
+	# A button goes down at once but comes up gently, so that pulling away is possible.
+	_key_clutch = move_toward(_key_clutch, float(clutch_held), (12.0 if clutch_held else 1.8) * delta)
+	clutch = maxf(_key_clutch, _pedal(layout.clutch)) if analog_wheel else _key_clutch
 
 	throttle = gas
 	brake = stop
@@ -229,25 +264,23 @@ func _read_keyboard(delta: float) -> void:
 
 
 func _read_wheel(delta: float) -> void:
-	var full_range := 900.0 / settings.wheel_rotation
+	var full_range := wheel_travel / steering_range()
 	var raw: float = (_wheel.get_axis(AXIS_STEER) * 2.0 - 1.0) * full_range
 	wheel_speed = lerpf(wheel_speed, (raw - _raw_steer) / delta, 0.25)
 	_raw_steer = raw
 	steer = clampf(raw, -1.0, 1.0)
-	wheel_degrees = raw * settings.wheel_rotation * 0.5
+	wheel_degrees = raw * steering_range() * 0.5
 	overturn = raw - steer
-	for button: int in WHEEL_BUTTONS:
+	for button: int in layout.buttons:
 		if _wheel.get_button(button):
-			_held[WHEEL_BUTTONS[button]] = true
-	for button in KEY_BUTTONS:
-		if _wheel.get_button(button):
-			_held[&"ignition"] = true
+			for action: StringName in layout.buttons[button]:
+				_held[action] = true
 	if not _wheel_seen:
 		_wheel_seen = true
-		has_shifter = true
-	for button: int in SHIFTER_GEARS:
+		has_shifter = not layout.gears.is_empty()
+	for button: int in layout.gears:
 		if _wheel.get_button(button):
-			shifter_gear = SHIFTER_GEARS[button]
+			shifter_gear = layout.gears[button]
 			has_shifter = true
 	if _held.has(&"shift_up") or _held.has(&"shift_down"):
 		has_shifter = false
@@ -258,8 +291,10 @@ func _read_wheel(delta: float) -> void:
 		_held[&"up" if hat.y < 0 else &"down"] = true
 
 
-## Pedals read 1 when released. A small dead zone hides sensor noise.
+## Pedals read 1 when released. A small dead zone hides sensor noise. An axis of -1 is a missing pedal.
 func _pedal(axis: int) -> float:
+	if axis < 0:
+		return 0.0
 	return clampf((1.0 - _wheel.get_axis(axis) - 0.03) / 0.92, 0.0, 1.0)
 
 

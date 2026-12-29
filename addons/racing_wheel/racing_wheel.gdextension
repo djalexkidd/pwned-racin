@@ -7,3 +7,4 @@ compatibility_minimum = "4.4"
 
 linux.x86_64 = "res://addons/racing_wheel/bin/libracing_wheel.linux.x86_64.so"
 linux.arm64 = "res://addons/racing_wheel/bin/libracing_wheel.linux.aarch64.so"
+windows.x86_64 = "res://addons/racing_wheel/bin/racing_wheel.windows.x86_64.dll"

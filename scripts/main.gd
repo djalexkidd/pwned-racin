@@ -389,7 +389,7 @@ func _on_gears_ground() -> void:
 
 
 func _key_name() -> String:
-	return "RED DIAL" if controls.analog_wheel else "ENTER"
+	return str(controls.layout.key_name) if controls.analog_wheel else "ENTER"
 
 
 func _turn_key() -> void:
@@ -482,7 +482,7 @@ func _enter_hall() -> void:
 	_hide_race()
 	_set_state(State.NAME_ENTRY)
 	hall_screen.start_entry(track.id, settings.automatic, race_time, final_score, rank)
-	hall_screen.footer = "TURN THE WHEEL: LETTER   GAS OR RED DIAL: OK" if controls.analog_wheel else "LEFT / RIGHT: LETTER   ENTER OR GAS: OK"
+	hall_screen.footer = "TURN THE WHEEL: LETTER   GAS OR %s: OK" % _key_name() if controls.analog_wheel else "LEFT / RIGHT: LETTER   ENTER OR GAS: OK"
 
 
 func show_hall() -> void:
@@ -845,7 +845,7 @@ func _menu_items() -> Array[String]:
 				"< VIEW: %s >" % ("CHASE" if settings.chase_camera else "DRIVER"),
 				"< SPEED: %s >" % ("KM/H" if settings.metric else "MPH"),
 				"< FORCE FEEDBACK: %d%% >" % roundi(settings.force_feedback * 100.0),
-				"< WHEEL ROTATION: %d° >" % settings.wheel_rotation,
+				("< WHEEL ROTATION: %d° >" if controls.wheel_travel > Settings.WHEEL_ROTATIONS[0] else "WHEEL ROTATION: %d°") % roundi(controls.steering_range()),
 				"< VOLUME: %d%% >" % roundi(settings.volume * 100.0),
 				"< FRAME RATE: %s >" % Settings.FRAME_RATE_NAMES[settings.frame_rate],
 				"BACK",
@@ -938,6 +938,8 @@ func _change_option(index: int, change: int) -> void:
 			settings.force_feedback = clampf(snappedf(settings.force_feedback + change * 0.1, 0.1), 0.0, 1.0)
 		3:
 			var values := Settings.WHEEL_ROTATIONS
+			if controls.wheel_travel <= values[0]:
+				return # Always the whole travel of a short wheel.
 			var at := maxi(values.find(settings.wheel_rotation), 0)
 			settings.wheel_rotation = values[posmod(at + change, values.size())]
 		4:
@@ -1048,4 +1050,4 @@ func _update_hud() -> void:
 	hud.footer = ""
 	hud.show_credit = state == State.TITLE
 	if state == State.TITLE:
-		hud.footer = "Wheel connected: D-pad + X" if controls.wheel_connected else "No wheel found: arrow keys + Enter, or gamepad"
+		hud.footer = "Wheel connected: %s" % controls.layout.menu_help if controls.wheel_connected else "No wheel found: arrow keys + Enter, or gamepad"

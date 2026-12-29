@@ -6,7 +6,8 @@ instant replay every time you wreck the car. Or a race against seven computer-dr
 
     godot --path .
 
-Requires Godot 4.8. Linux only for the force feedback wheel; keyboard and gamepad work everywhere.
+Requires Godot 4.8. The force feedback wheel works on Linux and, experimentally, on 64-bit Windows
+(G29 with its switch on PS3, G923 PS, G27, G25, Driving Force GT, Microsoft SideWinder Force Feedback Wheel USB; not the G920). Keyboard and gamepad work everywhere.
 
 ## Controls
 
@@ -21,6 +22,14 @@ Requires Godot 4.8. Linux only for the force feedback wheel; keyboard and gamepa
 | Back on the road | Share | R | Back |
 | Pause | Options | Esc | Start |
 | Menus, skip replay | D-pad, Cross, Circle | Arrows, Enter, Backspace | D-pad, A, B |
+
+On the SideWinder wheel, which has two pedals and no D-pad:
+
+| Button | On the road | In the menus |
+| --- | --- | --- |
+| Right / left paddle | Shift up / down | Right / left |
+| X, Y, Z (left) | View, clutch, handbrake | Up, -, down |
+| A, B, C (right) | Ignition key, back on the road, pause | OK, back, back |
 
 Before each race, choose the transmission by steering left or right and the circuit with up / down
 (D-pad on the wheel), then turn the key (10 seconds).
@@ -88,8 +97,8 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
 - `scripts/transmission_screen.gd` transmission and circuit choice screen.
 - `scripts/hall_of_fame.gd` saved tables, `scripts/hall_screen.gd` initials entry and display.
 - `scripts/replay.gd` instant replay. `scripts/traffic.gd` traffic. `scripts/rivals.gd`, `scripts/rival_driver.gd` opponents. `scripts/hud.gd` dashboard.
-- `addons/racing_wheel/` small C extension driving the wheel through evdev, since Godot only
-  supports rumble. Rebuild with `addons/racing_wheel/build.sh` (needs a C compiler).
+- `addons/racing_wheel/` small C extension driving the wheel (evdev on Linux, raw HID or DirectInput on Windows), since Godot only
+  supports rumble. Rebuild with `addons/racing_wheel/build.sh` (needs a C compiler), and `build.sh windows` for the DLL (MinGW-w64 or Zig).
 - `tests/` autopilot and hardware checks; the command to run each is at the top of the file.
 
 See `CLAUDE.md` for the architecture, the tests and known traps.

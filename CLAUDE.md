@@ -25,6 +25,7 @@ whoever changes the code.
 godot --path .                          # play
 godot --headless --path . --import      # after adding files or a class_name; also shows parse errors
 addons/racing_wheel/build.sh            # rebuild the wheel extension (C compiler + kernel headers)
+addons/racing_wheel/build.sh windows    # rebuild the DLL (MinGW-w64, or Zig through WINDOWS_CC)
 
 # Tests: quit with a non-zero code on failure. --fixed-fps runs them faster than real time.
 godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
@@ -35,6 +36,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `menu_test` | Menus, transmission screen, pause, replay skip, missed loop, time up |
 | `clutch_test` | N/D lever in automatic. Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
 | `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
+| `wheel_layout_test` | Pedals, buttons and rotation of the G29 and SideWinder layouts, with a simulated wheel |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
 | `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--seed=N`, `--skip-race`, `--race-only` |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
@@ -194,7 +196,17 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 ### Wheel and force feedback
 
 - Godot only supports rumble, hence `addons/racing_wheel`: a dependency-free C GDExtension
-  (class `RacingWheel`) using Linux evdev. The built `.so` is x86_64.
+  (class `RacingWheel`) using evdev on Linux (`device_linux.h`) and, on Windows, raw HID reports (`device_windows.h`) or
+  DirectInput (`device_directinput.h`).
+  `racing_wheel.c` holds what they share: force mixing and Godot binding. Both built libraries are x86_64: rebuild both after a change.
+- `models` in `racing_wheel.c` lists the wheels: USB ids, rotation, force rate, access on Windows. `Controls.LAYOUTS` gives their
+  pedals and buttons (default: `LOGITECH`). A new wheel needs both; never open an unknown one, its pedals could read as floored.
+- SideWinder (045e:0034, standard USB PID): gas on axis 1, brake on 5, 240° (estimate), buttons 0-2 = A B C (right),
+  3-5 = X Y Z (left), 6 / 7 = left / right paddle. No clutch pedal, lever nor D-pad: Y is the clutch, and buttons have a second action
+  in the menus. It gets one force every 8 ms because its
+  USB port takes one packet per 4 ms. DirectInput on Windows, opened without forces if exclusive access is refused.
+- On Windows, no DirectInput for the Logitech wheels: its forces need exclusive access, which Godot's joystick code may hold. The commands are those
+  of the kernel's `hid-lg4ff`, axes and buttons keep their evdev numbers. No G920 / G923 Xbox (HID++).
 - The extension mixes and sends the force from its own thread at 250 Hz: physics ticks run in bursts,
   once per rendered frame, too coarse for vibrations and damping. The game only sets targets:
   `set_force`, `set_vibration(channel, Hz, amplitude)`, `set_damping`. They fade out when not
@@ -276,6 +288,12 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 
 ## Not verified on real hardware
 
+The Windows DLL has never run on a real Windows. Under Wine it drives the G29 like the Linux build (steering, force sign and
+strength, LEDs); buttons, moving pedals and unplugging were not checked. Wine must expose the wheel as raw HID: access to its
+`/dev/hidraw*` (lost when it is plugged in again), and under `HKLM\System\CurrentControlSet\Services\winebus`, `Enable SDL` = 0, `DisableInput` = 1,
+`EnableHidraw` (REG_MULTI_SZ) = `046D:C24F`. The SideWinder works there through DirectInput with the defaults of Wine, even with
+the game window open; only its steering, forces and resting pedals were checked in the game, its button numbers through evdev.
+
 These were only tested with simulated input or silent audio: force feedback feel while driving,
-pedal axis assignment, button numbers, H-pattern shifter, shift LEDs, clutch bite point, initials
+pedal axis assignment, button numbers, H-pattern shifter, when the shift LEDs light up, clutch bite point, initials
 notches, and the balance of all sounds by ear. Ask the user before assuming they are right.

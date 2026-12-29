@@ -1,9 +1,10 @@
 /*
  * RacingWheel: a tiny GDExtension giving Godot access to a force feedback
- * steering wheel (Logitech G29 and friends) through the Linux evdev interface.
+ * steering wheel (Logitech G29 and friends, Microsoft SideWinder): evdev on Linux
+ * (device_linux.h), raw HID reports or DirectInput on Windows (device_windows.h).
  *
  * Godot only exposes gamepad rumble, not real force feedback, hence this file.
- * It has no dependency besides libc and gdextension_interface.h.
+ * It has no dependency besides the system libraries and gdextension_interface.h.
  *
  * The game only updates once per rendered frame, too coarse for vibrations and
  * for damping. A thread therefore owns the force while the wheel is open: it
@@ -23,25 +24,18 @@
  *   set_damping(amount)          force resisting each turn per second of rotation
  *   release()                    drop the force, vibrations and damping at once
  *   set_leds(count)              light 0..5 rev LEDs
+ *   get_product() -> int         USB ids, vendor << 16 | product, 0 when closed
+ *   get_travel() -> float        degrees the wheel turns, lock to lock
  */
 #include "gdextension_interface.h"
 
-#include <dirent.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <linux/input.h>
 #include <math.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <time.h>
-#include <unistd.h>
 
 #define VENDOR_LOGITECH 0x046d
-/* Sign turning "positive force = push the wheel right" into an evdev level. */
-#define FORCE_SIGN -1.0
+#define VENDOR_MICROSOFT 0x045e
 #define LED_COUNT 5
 #define VIBRATION_CHANNELS 4
 #define FORCE_PERIOD_NS 4000000L
@@ -53,11 +47,45 @@
 /* Everything fades out when the game stops updating it, e.g. if it freezes. */
 #define FORCE_TIMEOUT 0.5
 #define VIBRATION_TIMEOUT 0.15
-/* Full travel of the steering axis, in turns (900 degrees). */
-#define AXIS_TURNS 2.5
-#define BITS_PER_LONG (8 * sizeof(long))
-#define TEST_BIT(bit, array) (((array)[(bit) / BITS_PER_LONG] >> ((bit) % BITS_PER_LONG)) & 1UL)
-#define BIT_LONGS(max) ((max) / BITS_PER_LONG + 1)
+
+/* How each wheel is driven on Windows; Linux only needs a driver with constant force. */
+typedef enum { WINDOWS_NONE, WINDOWS_HID, WINDOWS_DIRECTINPUT } WindowsAccess;
+
+typedef struct {
+	unsigned short vendor, product;
+	double travel; /* Degrees, lock to lock. */
+	int force_ticks; /* Periods of the force thread between two forces, for slow wheels. */
+	WindowsAccess windows;
+} Model;
+
+static const Model models[] = {
+	{ VENDOR_LOGITECH, 0xc24f, 900.0, 1, WINDOWS_HID }, /* G29 */
+	{ VENDOR_LOGITECH, 0xc260, 900.0, 1, WINDOWS_NONE }, /* G29 (PS4 mode) */
+	{ VENDOR_LOGITECH, 0xc262, 900.0, 1, WINDOWS_NONE }, /* G920 */
+	{ VENDOR_LOGITECH, 0xc266, 900.0, 1, WINDOWS_HID }, /* G923 (PS) */
+	{ VENDOR_LOGITECH, 0xc26e, 900.0, 1, WINDOWS_NONE }, /* G923 (Xbox) */
+	{ VENDOR_LOGITECH, 0xc29b, 900.0, 1, WINDOWS_HID }, /* G27 */
+	{ VENDOR_LOGITECH, 0xc299, 900.0, 1, WINDOWS_HID }, /* G25 */
+	{ VENDOR_LOGITECH, 0xc294, 900.0, 1, WINDOWS_NONE }, /* Driving Force */
+	{ VENDOR_LOGITECH, 0xc298, 900.0, 1, WINDOWS_NONE }, /* Driving Force Pro */
+	{ VENDOR_LOGITECH, 0xc29a, 900.0, 1, WINDOWS_HID }, /* Driving Force GT */
+	{ VENDOR_MICROSOFT, 0x0034, 240.0, 2, WINDOWS_DIRECTINPUT }, /* SideWinder Force Feedback Wheel */
+};
+
+static const Model *find_model(unsigned long vendor, unsigned long product) {
+	for (size_t i = 0; i < sizeof(models) / sizeof(models[0]); i++) {
+		if (vendor == models[i].vendor && product == models[i].product) {
+			return &models[i];
+		}
+	}
+	return NULL;
+}
+
+#ifdef _WIN32
+#include "device_windows.h"
+#else
+#include "device_linux.h"
+#endif
 
 typedef struct {
 	double frequency;
@@ -65,173 +93,62 @@ typedef struct {
 } Vibration;
 
 typedef struct {
-	int fd;
-	pthread_t thread;
+	Device device;
+	Thread thread;
 	int thread_running;
-	pthread_mutex_t lock; /* Guards the fields below, down to `effects_updated`. */
+	Lock lock; /* Guards the fields below, down to `effects_updated`. */
 	int quit;
 	double force;
 	double damping;
 	Vibration vibrations[VIBRATION_CHANNELS];
 	double force_updated, effects_updated;
-	int effect_id;
 	int last_level;
-	int has_report;
-	int led_fds[LED_COUNT];
 	int last_leds;
-	struct input_absinfo axes[ABS_CNT];
-	unsigned long keys[BIT_LONGS(KEY_MAX)];
 } Wheel;
 
-/* ---------------------------------------------------------------- device */
-
-/* Product ids of the wheels driven by the kernel's Logitech FF drivers. */
-static int is_wheel(const struct input_id *id) {
-	static const unsigned short products[] = {
-		0xc24f, /* G29 */
-		0xc260, /* G29 (PS4 mode) */
-		0xc262, /* G920 */
-		0xc266, /* G923 (PS) */
-		0xc26e, /* G923 (Xbox) */
-		0xc29b, /* G27 */
-		0xc299, /* G25 */
-		0xc294, /* Driving Force */
-		0xc298, /* Driving Force Pro */
-		0xc29a, /* Driving Force GT */
-	};
-	if (id->vendor != VENDOR_LOGITECH) {
-		return 0;
-	}
-	for (size_t i = 0; i < sizeof(products) / sizeof(products[0]); i++) {
-		if (id->product == products[i]) {
-			return 1;
-		}
-	}
-	return 0;
-}
-
-/* Reads one hexadecimal file of /sys/class/input/<event>/device/id, 0 on failure. */
-static unsigned short read_sysfs_id(const char *event_name, const char *field) {
-	char path[320];
-	snprintf(path, sizeof(path), "/sys/class/input/%s/device/id/%s", event_name, field);
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0) {
-		return 0;
-	}
-	char text[16] = { 0 };
-	ssize_t length = read(fd, text, sizeof(text) - 1);
-	close(fd);
-	return length > 0 ? (unsigned short)strtoul(text, NULL, 16) : 0;
-}
-
-/* Identifies a device without opening it. Closing an evdev node blocks for several
- * milliseconds in the kernel: trying them all froze the game on each search. */
-static int is_wheel_event(const char *event_name) {
-	struct input_id id = { 0 };
-	id.vendor = read_sysfs_id(event_name, "vendor");
-	if (id.vendor != VENDOR_LOGITECH) {
-		return 0;
-	}
-	id.product = read_sysfs_id(event_name, "product");
-	return is_wheel(&id);
-}
-
-static void open_leds(Wheel *w, const char *event_name) {
-	char dir_path[300];
-	snprintf(dir_path, sizeof(dir_path), "/sys/class/input/%s/device/device/leds", event_name);
-	DIR *dir = opendir(dir_path);
-	if (!dir) {
-		return;
-	}
-	struct dirent *entry;
-	while ((entry = readdir(dir))) {
-		const char *rpm = strstr(entry->d_name, "::RPM");
-		int index = rpm ? atoi(rpm + 5) - 1 : -1;
-		if (index < 0 || index >= LED_COUNT || w->led_fds[index] >= 0) {
-			continue;
-		}
-		char path[600];
-		snprintf(path, sizeof(path), "%s/%s/brightness", dir_path, entry->d_name);
-		w->led_fds[index] = open(path, O_WRONLY | O_CLOEXEC);
-	}
-	closedir(dir);
-}
+/* ----------------------------------------------------------------- wheel */
 
 static void set_leds(Wheel *w, int count) {
-	if (count == w->last_leds) {
-		return;
+	if (device_is_open(&w->device) && count != w->last_leds) {
+		w->last_leds = count;
+		device_leds(&w->device, count);
 	}
-	w->last_leds = count;
-	for (int i = 0; i < LED_COUNT; i++) {
-		if (w->led_fds[i] >= 0) {
-			ssize_t ignored = pwrite(w->led_fds[i], i < count ? "1" : "0", 1, 0);
-			(void)ignored;
-		}
-	}
-}
-
-static int upload_force(Wheel *w, int level) {
-	struct ff_effect effect;
-	memset(&effect, 0, sizeof(effect));
-	effect.type = FF_CONSTANT;
-	effect.id = w->effect_id;
-	effect.direction = 0x4000;
-	effect.u.constant.level = (short)level;
-	if (ioctl(w->fd, EVIOCSFF, &effect) < 0) {
-		return 0;
-	}
-	w->effect_id = effect.id;
-	w->last_level = level;
-	return 1;
-}
-
-static double now(void) {
-	struct timespec t;
-	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
 
 static double clamp(double value, double limit) {
 	return value != value ? 0.0 : value > limit ? limit : value < -limit ? -limit : value;
 }
 
-/* Steering position in turns. Returns 0 on failure. */
-static int read_turns(Wheel *w, double *turns) {
-	struct input_absinfo a;
-	if (ioctl(w->fd, EVIOCGABS(ABS_X), &a) < 0 || a.maximum <= a.minimum) {
-		return 0;
-	}
-	*turns = (double)(a.value - a.minimum) / (double)(a.maximum - a.minimum) * AXIS_TURNS;
-	return 1;
-}
-
-static void *force_loop(void *userdata) {
+THREAD_FUNCTION(force_loop, userdata) {
 	Wheel *w = userdata;
-	const struct timespec period = { 0, FORCE_PERIOD_NS };
 	double force = 0.0, speed = 0.0, last_turns = 0.0;
 	double amplitudes[VIBRATION_CHANNELS] = { 0 }, phases[VIBRATION_CHANNELS] = { 0 };
-	int has_turns = 0;
+	int has_turns = 0, tick = 0;
+	const Model *model = w->device.model;
+	/* A vibration needs a few forces per cycle. */
+	const double max_frequency = 0.4e9 / ((double)FORCE_PERIOD_NS * model->force_ticks);
 	double last = now();
 	for (;;) {
-		nanosleep(&period, NULL);
+		device_wait(&w->device);
 		double time = now(), dt = time - last;
 		last = time;
 		dt = dt < 0.0005 ? 0.0005 : dt > 0.05 ? 0.05 : dt;
 
 		Vibration vibrations[VIBRATION_CHANNELS];
-		pthread_mutex_lock(&w->lock);
+		lock(&w->lock);
 		int quit = w->quit;
 		int effects = time - w->effects_updated < VIBRATION_TIMEOUT;
 		double target = time - w->force_updated < FORCE_TIMEOUT ? w->force : 0.0;
 		double damping = effects ? w->damping : 0.0;
 		memcpy(vibrations, w->vibrations, sizeof(vibrations));
-		pthread_mutex_unlock(&w->lock);
+		unlock(&w->lock);
 		if (quit) {
-			return NULL;
+			THREAD_RETURN;
 		}
 
 		double turns;
-		if (read_turns(w, &turns)) {
+		if (device_steering(&w->device, &turns)) {
+			turns *= model->travel / 360.0;
 			double raw = has_turns ? (turns - last_turns) / dt : 0.0;
 			speed += (raw - speed) * (1.0 - exp(-dt / SPEED_SMOOTHING));
 			last_turns = turns;
@@ -249,132 +166,67 @@ static void *force_loop(void *userdata) {
 				amplitudes[i] = phases[i] = 0.0;
 				continue;
 			}
-			phases[i] = fmod(phases[i] + vibrations[i].frequency * dt, 1.0);
+			phases[i] = fmod(phases[i] + fmin(vibrations[i].frequency, max_frequency) * dt, 1.0);
 			total += amplitudes[i] * sin(phases[i] * 2.0 * M_PI);
 		}
+		if (++tick % model->force_ticks != 0) {
+			continue;
+		}
 		int level = (int)(FORCE_SIGN * clamp(total, 1.0) * 32767.0);
-		if (level != w->last_level) {
-			upload_force(w, level);
+		if (level != w->last_level && device_force(&w->device, level)) {
+			w->last_level = level;
 		}
 	}
 }
 
 static void release_wheel(Wheel *w) {
-	pthread_mutex_lock(&w->lock);
+	lock(&w->lock);
 	w->force = w->damping = 0.0;
 	memset(w->vibrations, 0, sizeof(w->vibrations));
-	pthread_mutex_unlock(&w->lock);
+	unlock(&w->lock);
 }
 
 static void close_wheel(Wheel *w) {
-	if (w->fd < 0) {
+	if (!device_is_open(&w->device)) {
 		return;
 	}
 	if (w->thread_running) {
-		pthread_mutex_lock(&w->lock);
+		lock(&w->lock);
 		w->quit = 1;
-		pthread_mutex_unlock(&w->lock);
-		pthread_join(w->thread, NULL);
+		unlock(&w->lock);
+		thread_join(w->thread);
 		w->thread_running = 0;
 	}
-	if (w->effect_id >= 0) {
-		upload_force(w, 0);
-		ioctl(w->fd, EVIOCRMFF, w->effect_id);
-	}
-	w->last_leds = -1;
-	set_leds(w, 0);
-	for (int i = 0; i < LED_COUNT; i++) {
-		if (w->led_fds[i] >= 0) {
-			close(w->led_fds[i]);
-			w->led_fds[i] = -1;
-		}
-	}
-	close(w->fd);
-	w->fd = -1;
-	w->effect_id = -1;
+	device_close(&w->device);
 }
 
 static int poll_wheel(Wheel *w) {
-	static const int codes[] = { ABS_X, ABS_Y, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y };
-	if (w->fd < 0) {
+	if (!device_is_open(&w->device)) {
 		return 0;
 	}
-	int any = 0;
-	for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
-		if (ioctl(w->fd, EVIOCGABS(codes[i]), &w->axes[codes[i]]) < 0) {
-			if (errno == ENODEV) {
-				close_wheel(w);
-				return 0;
-			}
-			continue;
-		}
-		any |= w->axes[codes[i]].value != 0;
+	if (!device_poll(&w->device)) {
+		close_wheel(w);
+		return 0;
 	}
-	/* Until its first report the kernel shows 0 everywhere, which would read as
-	 * "wheel hard left, all pedals floored". Released pedals report their max. */
-	if (any) {
-		w->has_report = 1;
-	}
-	memset(w->keys, 0, sizeof(w->keys));
-	ioctl(w->fd, EVIOCGKEY(sizeof(w->keys)), w->keys);
 	return 1;
 }
 
 static int open_wheel(Wheel *w) {
-	if (w->fd >= 0) {
+	if (device_is_open(&w->device)) {
 		return 1;
 	}
-	DIR *dir = opendir("/dev/input");
-	if (!dir) {
+	if (!device_open(&w->device)) {
 		return 0;
 	}
-	struct dirent *entry;
-	while (w->fd < 0 && (entry = readdir(dir))) {
-		if (strncmp(entry->d_name, "event", 5) != 0 || !is_wheel_event(entry->d_name)) {
-			continue;
-		}
-		char path[300];
-		snprintf(path, sizeof(path), "/dev/input/%s", entry->d_name);
-		int fd = open(path, O_RDWR | O_CLOEXEC | O_NONBLOCK);
-		if (fd < 0) {
-			continue;
-		}
-		unsigned long ff[BIT_LONGS(FF_MAX)] = { 0 };
-		if (ioctl(fd, EVIOCGBIT(EV_FF, sizeof(ff)), ff) < 0 || !TEST_BIT(FF_CONSTANT, ff)) {
-			close(fd);
-			continue;
-		}
-		w->fd = fd;
-		w->effect_id = -1;
-		w->has_report = 0;
-		w->last_leds = -1;
-		open_leds(w, entry->d_name);
-	}
-	closedir(dir);
-	if (w->fd < 0) {
-		return 0;
-	}
-
-	struct input_event event;
-	memset(&event, 0, sizeof(event));
-	event.type = EV_FF;
-	event.code = FF_GAIN;
-	event.value = 0xffff;
-	ssize_t ignored = write(w->fd, &event, sizeof(event));
-	event.code = FF_AUTOCENTER;
-	event.value = 0;
-	ignored = write(w->fd, &event, sizeof(event));
-	if (upload_force(w, 0)) {
-		event.code = (unsigned short)w->effect_id;
-		event.value = 1;
-		ignored = write(w->fd, &event, sizeof(event));
-	}
-	(void)ignored;
+	w->last_level = 0;
+	w->last_leds = -1;
 	set_leds(w, 0);
-	poll_wheel(w);
 	release_wheel(w);
 	w->quit = 0;
-	w->thread_running = pthread_create(&w->thread, NULL, force_loop, w) == 0;
+	if (!poll_wheel(w)) {
+		return 0;
+	}
+	w->thread_running = thread_start(&w->thread, force_loop, w);
 	if (!w->thread_running) {
 		close_wheel(w);
 		return 0;
@@ -382,33 +234,14 @@ static int open_wheel(Wheel *w) {
 	return 1;
 }
 
-static double get_axis(Wheel *w, int code) {
-	if (code < 0 || code >= ABS_CNT) {
-		return 0.0;
-	}
-	const struct input_absinfo *a = &w->axes[code];
-	if (a->maximum <= a->minimum) {
-		return 0.0;
-	}
-	return (double)(a->value - a->minimum) / (double)(a->maximum - a->minimum);
-}
-
-static int get_button(Wheel *w, int index) {
-	if (index < 0 || index > 24) {
-		return 0;
-	}
-	int code = index < 16 ? BTN_JOYSTICK + index : BTN_TRIGGER_HAPPY + index - 16;
-	return (int)TEST_BIT(code, w->keys);
-}
-
 static int set_force(Wheel *w, double force) {
-	if (w->fd < 0) {
+	if (!device_is_open(&w->device)) {
 		return 0;
 	}
-	pthread_mutex_lock(&w->lock);
+	lock(&w->lock);
 	w->force = clamp(force, 1.0);
 	w->force_updated = now();
-	pthread_mutex_unlock(&w->lock);
+	unlock(&w->lock);
 	return 1;
 }
 
@@ -416,21 +249,27 @@ static void set_vibration(Wheel *w, int channel, double frequency, double amplit
 	if (channel < 0 || channel >= VIBRATION_CHANNELS) {
 		return;
 	}
-	pthread_mutex_lock(&w->lock);
+	lock(&w->lock);
 	w->vibrations[channel].frequency = fabs(clamp(frequency, 100.0));
 	w->vibrations[channel].amplitude = fabs(clamp(amplitude, 1.0));
 	w->effects_updated = now();
-	pthread_mutex_unlock(&w->lock);
+	unlock(&w->lock);
 }
 
 static void set_damping(Wheel *w, double amount) {
-	pthread_mutex_lock(&w->lock);
+	lock(&w->lock);
 	w->damping = fabs(clamp(amount, 1.0));
 	w->effects_updated = now();
-	pthread_mutex_unlock(&w->lock);
+	unlock(&w->lock);
 }
 
 /* ---------------------------------------------------------- Godot binding */
+
+#ifdef _WIN32
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT __attribute__((visibility("default")))
+#endif
 
 typedef struct {
 	void *opaque;
@@ -448,7 +287,7 @@ static GDExtensionVariantFromTypeConstructorFunc variant_from_bool, variant_from
 static GDExtensionTypeFromVariantConstructorFunc int_from_variant, float_from_variant;
 static Name class_name, parent_name;
 
-typedef enum { M_OPEN, M_CLOSE, M_POLL, M_GET_AXIS, M_GET_HAT, M_GET_BUTTON, M_HAS_REPORT, M_SET_FORCE, M_SET_LEDS, M_SET_VIBRATION, M_SET_DAMPING, M_RELEASE, M_COUNT } MethodId;
+typedef enum { M_OPEN, M_CLOSE, M_POLL, M_GET_AXIS, M_GET_HAT, M_GET_BUTTON, M_HAS_REPORT, M_SET_FORCE, M_SET_LEDS, M_SET_VIBRATION, M_SET_DAMPING, M_RELEASE, M_GET_PRODUCT, M_GET_TRAVEL, M_COUNT } MethodId;
 
 #define MAX_ARGS 3
 
@@ -472,6 +311,8 @@ static const Method methods[M_COUNT] = {
 	[M_SET_VIBRATION] = { "set_vibration", GDEXTENSION_VARIANT_TYPE_NIL, 3, { GDEXTENSION_VARIANT_TYPE_INT, GDEXTENSION_VARIANT_TYPE_FLOAT, GDEXTENSION_VARIANT_TYPE_FLOAT } },
 	[M_SET_DAMPING] = { "set_damping", GDEXTENSION_VARIANT_TYPE_NIL, 1, { GDEXTENSION_VARIANT_TYPE_FLOAT } },
 	[M_RELEASE] = { "release", GDEXTENSION_VARIANT_TYPE_NIL, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
+	[M_GET_PRODUCT] = { "get_product", GDEXTENSION_VARIANT_TYPE_INT, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
+	[M_GET_TRAVEL] = { "get_travel", GDEXTENSION_VARIANT_TYPE_FLOAT, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
 };
 
 typedef union {
@@ -487,15 +328,17 @@ static Value dispatch(MethodId id, Wheel *w, const Value *args) {
 		case M_OPEN: r.b = (GDExtensionBool)open_wheel(w); break;
 		case M_CLOSE: close_wheel(w); break;
 		case M_POLL: r.b = (GDExtensionBool)poll_wheel(w); break;
-		case M_GET_AXIS: r.f = get_axis(w, (int)arg.i); break;
-		case M_GET_HAT: r.i = arg.i >= 0 && arg.i < ABS_CNT ? w->axes[arg.i].value : 0; break;
-		case M_GET_BUTTON: r.b = (GDExtensionBool)get_button(w, (int)arg.i); break;
-		case M_HAS_REPORT: r.b = (GDExtensionBool)w->has_report; break;
+		case M_GET_AXIS: r.f = device_axis(&w->device, (int)arg.i); break;
+		case M_GET_HAT: r.i = device_hat(&w->device, (int)arg.i); break;
+		case M_GET_BUTTON: r.b = (GDExtensionBool)device_button(&w->device, (int)arg.i); break;
+		case M_HAS_REPORT: r.b = (GDExtensionBool)w->device.has_report; break;
 		case M_SET_FORCE: r.b = (GDExtensionBool)set_force(w, arg.f); break;
 		case M_SET_LEDS: set_leds(w, (int)arg.i); break;
 		case M_SET_VIBRATION: set_vibration(w, (int)args[0].i, args[1].f, args[2].f); break;
 		case M_SET_DAMPING: set_damping(w, arg.f); break;
 		case M_RELEASE: release_wheel(w); break;
+		case M_GET_PRODUCT: r.i = device_is_open(&w->device) ? (int64_t)w->device.model->vendor << 16 | w->device.model->product : 0; break;
+		case M_GET_TRAVEL: r.f = device_is_open(&w->device) ? w->device.model->travel : 0.0; break;
 		case M_COUNT: break;
 	}
 	return r;
@@ -547,12 +390,8 @@ static GDExtensionObjectPtr create_instance(void *userdata, GDExtensionBool noti
 	(void)notify;
 	GDExtensionObjectPtr object = construct_object(&parent_name);
 	Wheel *w = calloc(1, sizeof(Wheel));
-	w->fd = -1;
-	w->effect_id = -1;
-	pthread_mutex_init(&w->lock, NULL);
-	for (int i = 0; i < LED_COUNT; i++) {
-		w->led_fds[i] = -1;
-	}
+	device_init(&w->device);
+	lock_init(&w->lock);
 	object_set_instance(object, &class_name, w);
 	return object;
 }
@@ -561,7 +400,7 @@ static void free_instance(void *userdata, GDExtensionClassInstancePtr instance) 
 	(void)userdata;
 	if (instance) {
 		close_wheel(instance);
-		pthread_mutex_destroy(&((Wheel *)instance)->lock);
+		lock_free(&((Wheel *)instance)->lock);
 		free(instance);
 	}
 }
@@ -620,7 +459,7 @@ static void deinitialize(void *userdata, GDExtensionInitializationLevel level) {
 	}
 }
 
-__attribute__((visibility("default"))) GDExtensionBool racing_wheel_init(GDExtensionInterfaceGetProcAddress get_proc,
+EXPORT GDExtensionBool racing_wheel_init(GDExtensionInterfaceGetProcAddress get_proc,
 		GDExtensionClassLibraryPtr p_library, GDExtensionInitialization *init) {
 	library = p_library;
 	construct_object = (GDExtensionInterfaceClassdbConstructObject2)get_proc("classdb_construct_object2");
