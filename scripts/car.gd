@@ -20,6 +20,7 @@ const DAMPER := 4200.0
 const BUMP_START := 0.17
 const BUMP_SPRING := 420000.0
 const RIDE_HEIGHT := 0.55
+const BURNT_TINT := Color(0.16, 0.14, 0.13)
 
 const FRONT_GRIP := 1.12
 const REAR_GRIP := 1.24
@@ -49,6 +50,26 @@ const BRAKE_FORCE := 17000.0
 const DRAG := 0.7
 const ROLLING := 160.0
 
+# Force feedback. Lever arms in metres, torques in N.m at the front wheels.
+## Pneumatic trail of a tyre rolling straight. It vanishes at TRAIL_GONE (radians
+## of slip), just past peak grip: the wheel going light announces understeer.
+const PNEUMATIC_TRAIL := 0.045
+const TRAIL_GONE := 0.2
+## Trail from the steering geometry, which stays and asks for counter-steer.
+const CASTER_TRAIL := 0.022
+## Turns uneven drag (braking with one wheel on the grass) into a pull.
+const SCRUB_RADIUS := 0.06
+## Turns a bump under one front wheel into a kick.
+const BUMP_ARM := 0.03
+const BUMP_MAX := 0.35
+const BUMP_MEMORY := 0.15
+## Torque felt as full force.
+const FULL_TORQUE := 480.0
+## Force needed to overcome the friction inside a gear-driven wheel.
+const GEAR_FRICTION := 0.05
+## Channels of the wheel extension.
+enum Vibration { SURFACE, TYRES, ENGINE, JOLT }
+
 const LANDING_LIMIT := 9.0
 const IMPACT_LIMIT := 7.5
 const TRAFFIC_IMPACT_LIMIT := 4.0
@@ -75,6 +96,7 @@ var wheel_spin := 0.0
 var visual: Node3D
 
 var _wheel_nodes: Array[Node3D] = []
+var _burnt_material: StandardMaterial3D
 var _previous_transform := Transform3D.IDENTITY
 var _current_transform := Transform3D.IDENTITY
 var _previous_velocity := Vector3.ZERO
@@ -84,11 +106,19 @@ var _starter := 0.0
 var _refused_gear := 99 # Lever position already reported as ground.
 var _reverse_timer := 0.0
 var _upside_down_time := 0.0
-var _aligning := 0.0
 ## Last force sent to the wheel, -1 (left) to 1 (right), before the strength setting.
 var wheel_force := 0.0
+## Frequency (Hz) and amplitude of each Vibration, before the strength setting.
+var wheel_vibrations: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+var _steering_torque := 0.0 # Positive turns the wheel right.
+var _load_difference := 0.0 # Front right minus front left.
+var _steady_load := 0.0
+var _front_scrub := 0.0
+var _front_locking := false
 var _jolt := 0.0
-var _time := 0.0
+var _thump := 0.0 # Gear going in.
+var _grind := 0.0 # Gear refused.
+var _felt_gear := 1
 
 
 func _init() -> void:
@@ -154,6 +184,10 @@ func place(frame: Transform3D, lateral: float) -> void:
 	speed = 0.0
 	wheel_force = 0.0
 	_jolt = 0.0
+	_thump = 0.0
+	_grind = 0.0
+	_felt_gear = gear
+	_steady_load = 0.0
 
 
 ## Smooth transform for rendering between two physics ticks.
@@ -163,6 +197,15 @@ func render_transform() -> Transform3D:
 
 func render() -> void:
 	pose_visual(render_transform(), steer_angle, wheel_spin, compression)
+
+
+## Blackens the paint while the car burns in the replay.
+func set_burnt(burnt: bool) -> void:
+	if _burnt_material == null:
+		_burnt_material = MeshBuilder.material().duplicate()
+		_burnt_material.albedo_color = BURNT_TINT
+	for child in visual.get_children():
+		(child as MeshInstance3D).material_override = _burnt_material if burnt else null
 
 
 ## Also used by the replay to show recorded states.
@@ -175,7 +218,6 @@ func pose_visual(at: Transform3D, steering: float, spin: float, travel: Array[fl
 
 
 func _physics_process(delta: float) -> void:
-	_time += delta
 	_previous_transform = _current_transform
 	_current_transform = global_transform
 	if freeze:
@@ -203,6 +245,8 @@ func _physics_process(delta: float) -> void:
 	var stick := uses_stick()
 	if not driver_override.is_empty():
 		stalled = false
+	if not stick and not has_crashed and driver_override.is_empty():
+		_update_drive_lever()
 	if stick and not has_crashed:
 		_update_stick()
 	elif engine_on and not has_crashed and not stalled and driver_override.is_empty():
@@ -249,6 +293,12 @@ func uses_stick() -> bool:
 	return not settings.automatic and driver_override.is_empty()
 
 
+## Automatic: true when the lever is in none of the four gears, which all mean D.
+## Without a lever (keyboard, gamepad, paddles) the car is always in D.
+func lever_out_of_drive() -> bool:
+	return settings.automatic and driver_override.is_empty() and controls.has_shifter and controls.shifter_gear < 1
+
+
 func needs_clutch_to_start() -> bool:
 	return uses_stick() and gear != 0 and controls.clutch < CLUTCH_SHIFT
 
@@ -293,6 +343,7 @@ func _update_stick() -> void:
 			gear = 0
 		if _refused_gear != wanted:
 			_refused_gear = wanted
+			_grind = 1.0
 			gears_ground.emit()
 		if not controls.has_shifter:
 			_refused_gear = 99
@@ -339,10 +390,25 @@ func _clutch_grip() -> float:
 	return 1.0 - smoothstep(CLUTCH_GRIPS, CLUTCH_OPEN, controls.clutch)
 
 
+## Automatic: the lever goes between N and D at any time, without the clutch.
+func _update_drive_lever() -> void:
+	if lever_out_of_drive():
+		gear = 0
+		_reverse_timer = 0.0
+	elif gear == 0:
+		# Back in D, possibly at speed: take the gear that suits it.
+		var wanted := 1
+		while wanted < GEAR_RATIOS.size() - 1 and _rpm_in(wanted) > 6700.0:
+			wanted += 1
+		_set_gear(wanted)
+
+
 func _update_gearbox(throttle: float, brake: float, delta: float) -> void:
 	_shift_timer = maxf(_shift_timer - delta, 0.0)
 	controls.take(&"shift_up")
 	controls.take(&"shift_down")
+	if gear == 0:
+		return # The lever is in N.
 	# Automatic: hold the brake at a standstill to reverse, throttle to leave it.
 	if gear > 0:
 		_reverse_timer = _reverse_timer + delta if brake > 0.3 and throttle < 0.1 and speed < 0.6 else 0.0
@@ -416,7 +482,10 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 	var com := global_transform * center_of_mass
 	var was_airborne := airborne_time
 	var landing_speed := 0.0
-	var front_lateral := 0.0
+	var steering_torque := 0.0
+	var load_difference := 0.0
+	var front_slip := 0.0
+	_front_locking = false
 	var max_slip := 0.0
 	grounded_wheels = 0
 	on_grass = false
@@ -496,12 +565,18 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 		apply_force(forward * longitudinal + side * lateral, point + up * 0.2 - global_position)
 
 		if front:
-			# Pneumatic trail collapses as the tyre saturates: the wheel goes light.
-			var trail := 0.25 + 0.75 * clampf(1.0 - absf(slip_angle) / 0.28, 0.0, 1.0)
-			front_lateral += lateral * trail
+			var right := 1.0 if i % 2 == 1 else -1.0
+			var trail := CASTER_TRAIL + PNEUMATIC_TRAIL * maxf(1.0 - absf(slip_angle) / TRAIL_GONE, 0.0)
+			steering_torque -= lateral * trail + longitudinal * right * SCRUB_RADIUS
+			load_difference += load * right
+			if absf(v_long) > 3.0:
+				front_slip = maxf(front_slip, absf(slip_angle))
+				_front_locking = _front_locking or stopping > limit * 0.92
 
 	slip = lerpf(slip, clampf(max_slip, 0.0, 1.0), 0.2)
-	_aligning = front_lateral / 7500.0
+	_steering_torque = steering_torque
+	_load_difference = load_difference
+	_front_scrub = smoothstep(0.16, 0.35, front_slip)
 	if grounded_wheels == 0:
 		airborne_time += delta
 	else:
@@ -555,25 +630,68 @@ func _crash(reason: String) -> void:
 
 # ----------------------------------------------------------- force feedback
 
+## Builds the steering torque the way a rack would feel it, from the forces on the
+## front tyres. Vibrations and damping are only described here: the wheel
+## extension plays them, far faster than the game runs.
 func _update_force_feedback(delta: float) -> void:
 	_jolt = move_toward(_jolt, 0.0, delta * 2.5)
+	_thump = move_toward(_thump, 0.0, delta * 8.0)
+	_grind = move_toward(_grind, 0.0, delta * 3.0)
+	if gear != _felt_gear:
+		_felt_gear = gear
+		_thump = 1.0
+	# Only sudden changes in load count: body roll in a long turn is not a bump.
+	_steady_load = lerpf(_steady_load, _load_difference, 1.0 - exp(-delta / BUMP_MEMORY))
 	if not driver_override.is_empty():
 		return
 	var moving := clampf(absf(speed) / 8.0, 0.0, 1.0)
-	var grip_ratio := grounded_wheels / 4.0
-	# Self-aligning torque: the front tyres want to point where the car is going.
-	var target := -_aligning * 0.85 * moving
+	var bump := clampf((_load_difference - _steady_load) * BUMP_ARM / FULL_TORQUE, -BUMP_MAX, BUMP_MAX)
+	var target := (_steering_torque / FULL_TORQUE + bump) * moving
 	# A light centring spring, strong enough to straighten the wheel when parked.
-	target -= controls.steer * lerpf(0.14, 0.08, moving) * maxf(grip_ratio, 0.25)
-	target -= clampf(controls.wheel_speed * 0.07, -0.3, 0.3)
+	target -= controls.steer * lerpf(0.14, 0.04, moving) * maxf(grounded_wheels / 4.0, 0.25)
+	# Heavy loads are compressed instead of clipped, so that details still come through.
+	target /= pow(1.0 + pow(absf(target), 3.0), 1.0 / 3.0)
+	# Small forces would be lost in the friction of the wheel's gears.
+	target += GEAR_FRICTION * tanh(target / 0.08)
 	# Virtual end stop when the wheel is turned beyond the chosen rotation.
 	target -= clampf(controls.overturn * 5.0, -0.45, 0.45)
-	if on_grass and moving > 0.0:
-		target += sin(_time * TAU * 17.0) * 0.16 * moving
-	if slip > 0.5 and not on_grass:
-		target += sin(_time * TAU * 28.0) * 0.05 * slip
-	target += sin(_time * TAU * 13.0) * _jolt * 0.8
 	wheel_force = lerpf(wheel_force, clampf(target, -1.0, 1.0), 0.6)
+	_update_vibrations(moving)
+
+	controls.set_force(wheel_force)
+	controls.set_damping(lerpf(0.12, 0.06, moving))
+	for channel in wheel_vibrations.size():
+		controls.set_vibration(channel, wheel_vibrations[channel].x, wheel_vibrations[channel].y)
 	if Engine.get_physics_frames() % 2 == 0:
-		controls.set_force(wheel_force)
 		controls.set_leds(0 if rpm < 4500.0 else clampi(1 + int((rpm - 4500.0) / 520.0), 0, 5))
+
+
+func _update_vibrations(moving: float) -> void:
+	# The surface is felt by distance travelled: the faster, the higher the pitch.
+	var surface := Vector2.ZERO
+	if grounded_wheels > 0:
+		if on_grass:
+			surface = Vector2(clampf(absf(speed) / 1.2, 3.0, 24.0), 0.16 * moving)
+		else:
+			surface = Vector2(clampf(absf(speed) / 1.0, 3.0, 38.0), 0.025 * moving)
+	wheel_vibrations[Vibration.SURFACE] = surface
+
+	# Front tyres scrubbing past their limit, or brakes at the edge of locking.
+	var tyres := Vector2(30.0, 0.07 * _front_scrub)
+	if _front_locking:
+		tyres = Vector2(17.0, 0.1)
+	wheel_vibrations[Vibration.TYRES] = tyres
+
+	var engine := Vector2.ZERO
+	if _grind > 0.0:
+		engine = Vector2(34.0, 0.16)
+	elif _starter > 0.0:
+		engine = Vector2(11.0, 0.09)
+	elif not stalled and rpm > REDLINE - 150.0:
+		engine = Vector2(40.0, 0.06)
+	elif not stalled and rpm > 0.0:
+		# Shakes at idle, smooths out as the revs climb.
+		engine = Vector2(clampf(rpm / 60.0, 5.0, 45.0), lerpf(0.035, 0.01, clampf((rpm - IDLE_RPM) / 1500.0, 0.0, 1.0)))
+	wheel_vibrations[Vibration.ENGINE] = engine
+
+	wheel_vibrations[Vibration.JOLT] = Vector2(13.0, maxf(_jolt * 0.8, _thump * 0.1))

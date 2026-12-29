@@ -6,16 +6,13 @@ extends Node3D
 enum State { TITLE, TRANSMISSION, COUNTDOWN, RACING, CRASHED, REPLAY, GAME_OVER, FINISHED, NAME_ENTRY, HALL }
 
 const LAPS := 3
+## Throttle that counts as trying to drive with the lever in N.
+const DRIVE_ATTEMPT := 0.1
 const CHOICE_TIME := 10.0
-const START_TIME := 60.0
-## Seconds granted by each checkpoint, the last one being the finish line.
-const EXTENSIONS: Array[float] = [22.0, 26.0, 20.0, 24.0]
 const LANE := 2.75
 const OFF_ROAD_LIMIT := 6.0
 const VIEW_FOV := 62.0
 ## Title screen: tilted aerial view of the whole circuit.
-const AERIAL_CENTER := Vector3(-85, 0, -60)
-const AERIAL_DISTANCE := 800.0
 const AERIAL_TILT := deg_to_rad(48.0)
 const AERIAL_FOV := 48.0
 const SHADOW_DISTANCE := 160.0
@@ -30,6 +27,7 @@ var windshield := Windshield.new()
 var sun := DirectionalLight3D.new()
 var transmission := TransmissionScreen.new()
 var track: Track
+var scenery: Scenery
 var car := Car.new()
 var traffic: Traffic
 var replay := Replay.new()
@@ -51,6 +49,8 @@ var hint := 0
 var crash_count := 0
 var crash_reason := ""
 
+var _world := Node3D.new()
+var _circuits := {} # Id to [track, scenery, traffic], built when first needed.
 var _state_time := 0.0
 var _trail: Array[Transform3D] = []
 var _off_road := 0.0
@@ -69,32 +69,23 @@ func _ready() -> void:
 	hall.persistent = settings.persistent
 	hall.load_from_disk()
 	randomize()
-	track = Track.new()
-	traffic = Traffic.new(track)
-	var world := Node3D.new()
-	world.name = "World"
-	world.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(world)
+	_world.name = "World"
+	_world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_world)
 
 	controls.settings = settings
 	add_child(controls)
 	add_child(sfx)
 	sfx.set_volume(settings.volume)
 	_add_sky()
-	world.add_child(track)
-	world.add_child(Scenery.new(track))
 	car.controls = controls
 	car.settings = settings
-	world.add_child(car)
-	traffic.player = car
-	world.add_child(traffic)
-	autopilot = Autopilot.new(track, car, traffic)
+	_world.add_child(car)
 	camera.near = 0.1
-	camera.far = 2600.0
 	add_child(camera)
 	replay.car = car
-	replay.traffic = traffic
 	replay.camera = camera
+	load_circuit(settings.circuit)
 	add_child(replay)
 	replay.voice_cue.connect(sfx.play_pwned)
 	replay.impact.connect(_on_replay_impact)
@@ -115,6 +106,36 @@ func _ready() -> void:
 	layer.add_child(hall_screen)
 	layer.add_child(hud)
 	go_to_title()
+
+
+## Swaps the track, its scenery and its traffic. Each is only built once.
+func load_circuit(id: String) -> void:
+	if track != null and track.id == id:
+		return
+	if track != null:
+		for node: Node in _circuits[track.id]:
+			_world.remove_child(node)
+	if not _circuits.has(id):
+		var built := Circuits.create(id)
+		_circuits[id] = [built, Scenery.new(built), Traffic.new(built)]
+	track = _circuits[id][0]
+	scenery = _circuits[id][1]
+	traffic = _circuits[id][2]
+	traffic.player = car
+	for node: Node in _circuits[id]:
+		_world.add_child(node)
+	autopilot = Autopilot.new(track, car, traffic)
+	replay.clear()
+	replay.traffic = traffic
+	camera.far = track.view_distance
+	hint = 0
+
+
+func _exit_tree() -> void:
+	for id: String in _circuits:
+		for node: Node in _circuits[id]:
+			if not node.is_inside_tree():
+				node.free()
 
 
 func _add_sky() -> void:
@@ -140,6 +161,7 @@ func _add_sky() -> void:
 func go_to_title() -> void:
 	_set_state(State.TITLE)
 	_set_paused(false)
+	track.use_route(0) # The one with traffic.
 	traffic.reset()
 	traffic.active = true
 	_place_car(track.length - 60.0)
@@ -156,13 +178,13 @@ func go_to_title() -> void:
 	_open_menu("main")
 
 
-## Asks for AUTO or STICK. Steering chooses, the ignition key starts the race.
+## Asks for AUTO or STICK and for the circuit. The ignition key starts the race.
 func choose_transmission() -> void:
 	sfx.play_credit()
 	_close_menu()
 	_set_paused(false)
 	car.crash_enabled = false
-	_place_car(track.length - 8.0)
+	_place_car(track.start_distance - 8.0)
 	hud.show_dash = true
 	hud.show_time = false
 	hud.title = ""
@@ -173,9 +195,13 @@ func choose_transmission() -> void:
 	lap_time = 0.0
 	sfx.silence_car()
 	transmission.stick = not settings.automatic
+	transmission.circuit = settings.circuit
 	transmission.time_left = CHOICE_TIME
 	transmission.key_name = _key_name()
-	_steer_side = _side_of(controls.steer)
+	_steer_side = 0 # A wheel already turned chooses at once, as the arrow shows.
+	transmission.snap_steer(controls.steer)
+	transmission.lever_gear = controls.shifter_gear
+	transmission.has_lever = controls.has_shifter
 	_set_state(State.TRANSMISSION)
 
 
@@ -185,7 +211,7 @@ func _side_of(steer: float) -> int:
 
 func _update_transmission(delta: float) -> void:
 	var chosen := int(controls.take(&"right")) - int(controls.take(&"left"))
-	# React to turning the wheel, not to where it happens to rest.
+	# React to turning the wheel: once centred again, the choice stays.
 	var side := _side_of(controls.steer)
 	if side != _steer_side:
 		_steer_side = side
@@ -194,25 +220,33 @@ func _update_transmission(delta: float) -> void:
 	if chosen != 0 and transmission.stick != (chosen > 0):
 		transmission.stick = chosen > 0
 		sfx.play("tick")
+	var move := int(controls.take(&"down")) - int(controls.take(&"up"))
+	if move != 0:
+		transmission.circuit = Circuits.next(transmission.circuit, move)
+		sfx.play("tick")
 	transmission.steer = controls.steer
+	transmission.lever_gear = controls.shifter_gear
+	transmission.has_lever = controls.has_shifter
 	if controls.focused:
 		transmission.time_left -= delta
 	if controls.take(&"back") or controls.take(&"pause"):
 		go_to_title()
 	elif controls.take(&"ignition") or transmission.time_left <= 0.0:
 		settings.automatic = not transmission.stick
+		settings.circuit = transmission.circuit
 		settings.save_to_disk()
 		start_race()
 		sfx.play("starter")
 
 
 func start_race() -> void:
+	load_circuit(settings.circuit)
 	_close_menu()
 	_set_paused(false)
 	replay.clear()
 	traffic.reset()
 	traffic.active = true
-	time_left = START_TIME
+	time_left = track.start_time
 	race_time = 0.0
 	lap_time = 0.0
 	lap = 1
@@ -227,14 +261,14 @@ func start_race() -> void:
 	car.crash_enabled = true
 	car.engine_on = false
 	car.driver_override = {}
-	_place_car(track.length - 8.0)
-	progress = -8.0
+	progress = track.start_distance - 8.0
+	_place_car(progress)
 	_last_second = 4
 	_set_state(State.COUNTDOWN)
 
 
 func _set_state(next: State) -> void:
-	controls.set_force(0.0) # Never carry a force over into the next screen.
+	controls.release_wheel() # Never carry a force over into the next screen.
 	state = next
 	_state_time = 0.0
 	hud.headline = ""
@@ -242,7 +276,7 @@ func _set_state(next: State) -> void:
 	if next != State.CRASHED:
 		windshield.visible = false
 	var aerial := next == State.TITLE
-	sun.directional_shadow_max_distance = 1600.0 if aerial else SHADOW_DISTANCE
+	sun.directional_shadow_max_distance = track.aerial_distance * 2.0 if aerial else SHADOW_DISTANCE
 	camera.near = 5.0 if aerial else 0.1
 	hall_screen.visible = next in [State.NAME_ENTRY, State.HALL]
 	controls.flush()
@@ -261,13 +295,13 @@ func _place_car(s: float) -> void:
 ## Puts the car back on the road after a crash or on request.
 func respawn() -> void:
 	replay.clear()
-	var lap_s := track.wrap_distance(progress)
-	var s := track.respawn_distance(lap_s) if progress > 20.0 else track.length - 8.0
-	if progress <= 20.0:
-		progress = -8.0
+	# Never before the start line in the first lap, nor before the finish line in others.
+	var line := track.start_distance if lap == 1 else 0.0
+	if progress <= line + 20.0:
+		progress = line - 8.0
 	else:
-		progress = s
-	_place_car(s)
+		progress = track.respawn_distance(track.wrap_distance(progress))
+	_place_car(progress)
 	car.engine_on = true
 	_set_state(State.RACING)
 
@@ -314,7 +348,7 @@ func _start_replay() -> void:
 	traffic.active = false
 	sfx.silence_car()
 	sfx.start_replay_jingle()
-	controls.set_force(0.0)
+	controls.release_wheel()
 	controls.set_leds(0)
 	replay.start(sfx.choose_pwned())
 
@@ -322,6 +356,7 @@ func _start_replay() -> void:
 ## The announcer, started earlier by `voice_cue`, says "PWNED" right now.
 func _on_replay_impact() -> void:
 	sfx.play("crash", -8.0) # Quieter than the live crash, to hear the word.
+	sfx.play_explosion()
 	hud.flash = 0.8
 	hud.title = "PWNED!"
 	hud.title_color = Hud.RED
@@ -341,9 +376,10 @@ func _finish_race() -> void:
 	_set_state(State.FINISHED)
 	var bonus := time_left * 100.0
 	score += bonus
-	var record := settings.best_race <= 0.0 or race_time < settings.best_race
+	var best: float = settings.best_races[track.id]
+	var record := best <= 0.0 or race_time < best
 	if record:
-		settings.best_race = race_time
+		settings.best_races[track.id] = race_time
 	settings.save_to_disk()
 	sfx.play("lap")
 	hud.show_time = false
@@ -351,19 +387,22 @@ func _finish_race() -> void:
 	hud.title_color = Hud.YELLOW
 	hud.subtitle = "Total %s%s   Time bonus %d" % [Hud.format_time(race_time), "  NEW RECORD!" if record else "", bonus]
 	car.crash_enabled = false
+	track.use_route(0)
+	hint = track.index_at(progress)
+	autopilot.restart(progress)
 	autopilot.skill = 0.7
 
 
 ## After the finish: initials on their own screen if the race is good enough.
 func _enter_hall() -> void:
 	var final_score := _shown_score()
-	var rank := hall.rank_of(settings.automatic, race_time, final_score)
+	var rank := hall.rank_of(track.id, settings.automatic, race_time, final_score)
 	if rank < 0:
 		_open_menu("over")
 		return
 	_hide_race()
 	_set_state(State.NAME_ENTRY)
-	hall_screen.start_entry(settings.automatic, race_time, final_score, rank)
+	hall_screen.start_entry(track.id, settings.automatic, race_time, final_score, rank)
 	hall_screen.footer = "TURN THE WHEEL: LETTER   GAS OR RED DIAL: OK" if controls.analog_wheel else "LEFT / RIGHT: LETTER   ENTER OR GAS: OK"
 
 
@@ -372,7 +411,8 @@ func show_hall() -> void:
 	_hide_race()
 	_set_state(State.HALL)
 	hall_screen.show_tables() # The last race entered stays highlighted.
-	hall_screen.footer = "%s: BACK" % _key_name()
+	hall_screen.circuit = settings.circuit
+	hall_screen.footer = "LEFT / RIGHT: CIRCUIT   %s: BACK" % _key_name()
 
 
 func _hide_race() -> void:
@@ -395,12 +435,16 @@ func _update_name_entry(delta: float) -> void:
 		"letter", "erase":
 			sfx.play("select")
 		"done":
-			hall_screen.rank = hall.add(settings.automatic, hall_screen.letters, race_time, _shown_score())
+			hall_screen.rank = hall.add(track.id, settings.automatic, hall_screen.letters, race_time, _shown_score())
 			sfx.play("lap")
 			show_hall()
 
 
 func _update_hall() -> void:
+	var change := int(controls.take(&"right")) - int(controls.take(&"left"))
+	if change != 0:
+		hall_screen.circuit = Circuits.next(hall_screen.circuit, change)
+		sfx.play("tick")
 	var accept := controls.take(&"accept")
 	accept = controls.take(&"ignition") or accept
 	var back := controls.take(&"back") or controls.take(&"pause")
@@ -416,7 +460,7 @@ func _game_over() -> void:
 	hud.title_color = Hud.RED
 	hud.subtitle = "Lap %d of %d" % [lap, LAPS]
 	car.crash_enabled = false
-	controls.set_force(0.0)
+	controls.release_wheel()
 
 
 # --------------------------------------------------------------- main loops
@@ -458,6 +502,7 @@ func _update_race(delta: float) -> void:
 	time_left -= delta
 	race_time += delta
 	lap_time += delta
+	track.follow(car.global_position, hint)
 	var here := track.locate(car.global_position, hint)
 	hint = here.index
 	# Shortest signed step from the last known progress, across the line if needed.
@@ -496,9 +541,9 @@ func _check_gates() -> void:
 	elif progress >= track.length:
 		progress -= track.length
 		next_checkpoint = 0
-		var record := lap_time < settings.best_lap
+		var record: bool = lap_time < settings.best_laps[track.id]
 		if record:
-			settings.best_lap = lap_time
+			settings.best_laps[track.id] = lap_time
 		var text := "LAP %s%s" % [Hud.format_time(lap_time), "  BEST LAP!" if record else ""]
 		lap_time = 0.0
 		score += 2000.0
@@ -507,14 +552,14 @@ func _check_gates() -> void:
 			_finish_race()
 			return
 		_extend_time(track.checkpoints.size())
-		hud.notify("%s   +%d SECONDS" % [text, EXTENSIONS[-1]], Hud.YELLOW, 3.0)
+		hud.notify("%s   +%d SECONDS" % [text, track.extensions[-1]], Hud.YELLOW, 3.0)
 		sfx.play("lap")
 
 
 func _extend_time(index: int) -> void:
-	time_left += EXTENSIONS[index]
+	time_left += track.extensions[index]
 	score += 500.0
-	hud.notify("CHECKPOINT   +%d SECONDS" % EXTENSIONS[index], Hud.YELLOW)
+	hud.notify("CHECKPOINT   +%d SECONDS" % track.extensions[index], Hud.YELLOW)
 	sfx.play("checkpoint")
 
 
@@ -627,7 +672,7 @@ func _set_paused(value: bool) -> void:
 	paused = value
 	get_tree().paused = value
 	if value:
-		controls.set_force(0.0)
+		controls.release_wheel()
 		sfx.silence_car()
 
 
@@ -745,8 +790,8 @@ func _update_camera(delta: float) -> void:
 		# Sway slowly around the circuit rather than turn: it stays well framed.
 		_orbit += delta * 0.15
 		var direction := Vector3(0, sin(AERIAL_TILT), cos(AERIAL_TILT)).rotated(Vector3.UP, 0.42 + sin(_orbit) * 0.12)
-		camera.global_position = AERIAL_CENTER + direction * AERIAL_DISTANCE
-		camera.look_at(AERIAL_CENTER)
+		camera.global_position = track.aerial_center + direction * track.aerial_distance
+		camera.look_at(track.aerial_center)
 	elif state == State.REPLAY:
 		pass # Driven by the replay itself.
 	elif state == State.FINISHED:
@@ -814,7 +859,7 @@ func _update_hud() -> void:
 	hud.automatic = settings.automatic
 	if state == State.TRANSMISSION:
 		hud.automatic = not transmission.stick
-		hud.gear = 0 if transmission.stick else 1
+		hud.gear = transmission.lever_gear if transmission.stick else int(transmission.lit_slot() != TransmissionScreen.NEUTRAL_SLOT)
 		hud.rpm = 0.0
 	hud.time_left = time_left
 	hud.score = _shown_score()
@@ -825,6 +870,9 @@ func _update_hud() -> void:
 	if car.stalled and not paused and state in [State.COUNTDOWN, State.RACING]:
 		hud.prompt = "TURN KEY TO START"
 		hud.prompt_hint = ("CLUTCH DOWN + " if car.needs_clutch_to_start() else "") + _key_name()
+	elif state == State.RACING and not paused and car.lever_out_of_drive() and controls.throttle > DRIVE_ATTEMPT:
+		hud.prompt = "PUT STICK ON D"
+		hud.prompt_hint = ""
 	hud.warning_belt = state == State.COUNTDOWN
 	hud.warning_stall = car.stalled and state in [State.COUNTDOWN, State.RACING]
 	if state in [State.COUNTDOWN, State.RACING]:

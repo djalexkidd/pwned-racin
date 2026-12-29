@@ -1,7 +1,7 @@
 class_name HallScreen
 extends Control
 ## Full-screen pages of the hall of fame: the initials entry after a good race,
-## and the two tables, AUTO on the left and STICK on the right.
+## and the two tables of a circuit, AUTO on the left and STICK on the right.
 
 const SERIF := Hud.SERIF
 const PIXEL := Hud.PIXEL
@@ -20,7 +20,10 @@ const DIM := Color("50505a")
 var hall: HallOfFame
 var controls: Controls
 var entering := false
+## Circuit whose tables are shown.
+var circuit := Circuits.PWNED
 ## Race being entered, then highlighted in the tables.
+var race_circuit := Circuits.PWNED
 var automatic := true
 var time := 0.0
 var score := 0
@@ -52,7 +55,9 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
-func start_entry(for_automatic: bool, race_time: float, race_score: int, race_rank: int) -> void:
+func start_entry(on_circuit: String, for_automatic: bool, race_time: float, race_score: int, race_rank: int) -> void:
+	race_circuit = on_circuit
+	circuit = on_circuit
 	automatic = for_automatic
 	time = race_time
 	score = race_score
@@ -161,7 +166,7 @@ func _point(x: float, y: float) -> Vector2:
 
 func _draw_entry() -> void:
 	_text(SERIF, 640, 90, "ENTER YOUR INITIALS", 68, YELLOW)
-	_text(PIXEL, 640, 150, "%s  RANK %d" % ["AUTO" if automatic else "STICK", rank + 1], 24, GREEN)
+	_text(PIXEL, 640, 150, "%s  %s  RANK %d" % [Circuits.TITLES[circuit], "AUTO" if automatic else "STICK", rank + 1], 24, GREEN)
 	_text(PIXEL, 640, 200, "TIME %s   SCORE %d" % [Hud.format_time(time), score], 24, Color.WHITE)
 	for i in INITIALS:
 		var x := 640.0 + (i - 1) * 170.0
@@ -183,7 +188,8 @@ func _draw_entry() -> void:
 
 
 func _draw_tables() -> void:
-	_text(SERIF, 640, 82, "HALL OF FAME", 76, YELLOW)
+	_text(SERIF, 640, 66, "HALL OF FAME", 64, YELLOW)
+	_text(PIXEL, 640, 100, "<  %s  >" % Circuits.TITLES[circuit], 22, CYAN)
 	_draw_table(330, "AUTO", "NO CLUTCH", true)
 	_draw_table(950, "STICK", "MUST USE CLUTCH", false)
 	draw_line(_point(640, 125), _point(640, 640), DIM, 2.0 * _unit)
@@ -193,7 +199,7 @@ func _draw_table(x: float, title: String, detail: String, for_automatic: bool) -
 	_text(SERIF, x, 150, title, 48, Color.WHITE)
 	_text(PIXEL, x, 174, detail, 14, GREEN)
 	_text(PIXEL, x, 214, "    NAME     TIME  SCORE", 22, CYAN)
-	var table: Array = hall.tables[HallOfFame.key_for(for_automatic)]
+	var table: Array = hall.tables[HallOfFame.key_for(circuit, for_automatic)]
 	for i in HallOfFame.SIZE:
 		var line := "%2d  ---   -:--:-- ------" % (i + 1)
 		var color := DIM
@@ -201,6 +207,6 @@ func _draw_table(x: float, title: String, detail: String, for_automatic: bool) -
 			var entry: Dictionary = table[i]
 			line = "%2d  %-3s  %8s %6d" % [i + 1, entry.name, Hud.format_time(entry.time), entry.score]
 			color = Color.WHITE
-			if i == rank and for_automatic == automatic:
+			if i == rank and for_automatic == automatic and circuit == race_circuit:
 				color = YELLOW if fmod(_blink, 0.5) < 0.35 else Color("ff6020")
 		_text(PIXEL, x, 256 + i * 39.0, line, 22, color)

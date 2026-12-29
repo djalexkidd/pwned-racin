@@ -1,8 +1,9 @@
 class_name Track
 extends Node3D
-## The circuit: a closed figure-eight with a bridge, a trapezoid jump, a banked
-## turn and a loop. The centreline is generated as a list of frames, from which
-## the road mesh, its collision and the traffic lanes are all derived.
+## A circuit. This class is also the original one: a closed figure-eight with a
+## bridge, a trapezoid jump, a banked turn and a loop. The centreline is generated
+## as a list of frames, from which the road mesh, its collision and the traffic
+## lanes are all derived. HardDrivinTrack replaces the centreline.
 
 const GROUND_Y := -0.06
 const ROAD_HALF_WIDTH := 5.5
@@ -36,27 +37,61 @@ const CONCRETE_DARK := Color("5d5d66")
 const RAIL_COLOR := Color("d8d8dc")
 const LOOP_BACK := Color("b02a20")
 
+## Position of a landmark the circuit, or its current route, does not have.
+const ABSENT := -1000.0
+## What to build around a centreline sample, see `flags`.
+enum {
+	OPEN = 1, ## A slab with something passing underneath, instead of an embankment.
+	RAIL_LEFT = 2,
+	RAIL_RIGHT = 4,
+	NO_ROAD = 8,
+	NO_LEFT = 16, ## No side wall nor rail on the left: another road joins there.
+	NO_RIGHT = 32,
+}
+
+## Fixed by each circuit.
+var id := Circuits.PWNED
+## Where the start line is. Laps are counted at the finish line, at 0.
+var start_distance := 0.0
+var start_time := 60.0
+## Camera of the title screen.
+var aerial_center := Vector3(-85, 0, -60)
+var aerial_distance := 800.0
+## Far enough to see the hills around the circuit from anywhere.
+var view_distance := 2600.0
+var traffic_count := 14
+## Speed at which the autopilot takes the jump, and what the sign before it says.
+var jump_speed := 13.0
+var jump_advice := "JUMP\nSLOW 35"
+
 ## Centreline samples. Index 0 is the start/finish line.
 var positions := PackedVector3Array()
 var tangents := PackedVector3Array()
 var ups := PackedVector3Array()
 var rights := PackedVector3Array()
 var half_widths := PackedFloat32Array()
+var flags := PackedInt32Array()
 var distances := PackedFloat32Array()
 var length := 0.0
 var count := 0
 
 ## Distances of the landmarks along the lap.
-var jump_start := 0.0
-var jump_end := 0.0
-var bank_start := 0.0
-var bank_end := 0.0
-var bridge_start := 0.0
-var bridge_end := 0.0
-var bridge_center := 0.0
-var loop_start := 0.0
-var loop_end := 0.0
+var jump_start := ABSENT
+var jump_end := ABSENT
+var bank_start := ABSENT
+var bank_end := ABSENT
+var bridge_start := ABSENT
+var bridge_end := ABSENT
+var bridge_center := ABSENT
+var loop_start := ABSENT
+var loop_end := ABSENT
 var checkpoints: Array[float] = []
+## Seconds granted by each checkpoint, the last one being the finish line.
+var extensions: Array[float] = []
+## Stretches where the car is never put back: it goes before them instead.
+var respawn_zones: Array[Vector2] = []
+## Other speed limits for the autopilot, as (from, to, m/s).
+var speed_zones: Array[Vector3] = []
 
 ## Road centreline used by traffic: follows the track but detours around the loop.
 var traffic_frames: Array[Transform3D] = []
@@ -71,12 +106,30 @@ var _structure_faces := PackedVector3Array()
 func _init() -> void:
 	name = "Track"
 	_build_centreline()
+	_mark_structure()
 	_build_traffic_path()
 
 
 func _ready() -> void:
 	_build_road_mesh()
 	_build_ground()
+
+
+# ------------------------------------------------------------------- routes
+
+## Circuits with a fork have one route per branch. Everything above describes
+## the current one; routes are identical before the fork.
+func route_count() -> int:
+	return 1
+
+
+func use_route(_index: int) -> void:
+	pass
+
+
+## Takes the branch the car is on, when it is near the fork.
+func follow(_pos: Vector3, _hint: int) -> void:
+	pass
 
 
 # ------------------------------------------------------------------ queries
@@ -142,14 +195,8 @@ func distance_to_road(pos: Vector3) -> float:
 
 ## Last safe place to put the car back on the road, with run-up before stunts.
 func respawn_distance(s: float) -> float:
-	var zones: Array[Vector2] = [
-		Vector2(jump_start - 75.0, jump_end + 25.0),
-		Vector2(bank_start - 15.0, bank_end + 5.0),
-		Vector2(bridge_start - 10.0, bridge_end + 5.0),
-		Vector2(loop_start - 120.0, loop_end + 15.0),
-	]
 	s -= 15.0
-	for zone in zones:
+	for zone in respawn_zones:
 		if s > zone.x and s < zone.y:
 			s = zone.x
 	return wrap_distance(s)
@@ -158,7 +205,7 @@ func respawn_distance(s: float) -> float:
 # --------------------------------------------------------------- centreline
 
 func _build_centreline() -> void:
-	var loop := _loop_profile()
+	var loop := _loop_profile(Vector3(-1, 0, 0), Vector3(0, 0, 1), LOOP_SHIFT, LOOP_TOP_RADIUS, LOOP_BOTTOM_RADIUS)
 	var exit := LOOP_ENTRY + Vector2(-loop.forward, LOOP_SHIFT)
 	# Corners of the lap as (x, z, radius), driven from the loop exit to its entry.
 	var corners: Array[Vector3] = [
@@ -248,6 +295,27 @@ func _build_centreline() -> void:
 	loop_start = distances[posmod(loop_index - start, count)]
 	loop_end = distances[posmod(-start, count)]
 	checkpoints = [bank_start - 25.0, bridge_end + 15.0, loop_end + 55.0]
+	extensions = [22.0, 26.0, 20.0, 24.0]
+	respawn_zones = [
+		Vector2(jump_start - 75.0, jump_end + 25.0),
+		Vector2(bank_start - 15.0, bank_end + 5.0),
+		Vector2(bridge_start - 10.0, bridge_end + 5.0),
+		Vector2(loop_start - 120.0, loop_end + 15.0),
+	]
+
+
+## Fills `flags`.
+func _mark_structure() -> void:
+	flags.resize(count)
+	for i in count:
+		var s := distances[i]
+		var mark := OPEN if absf(s - bridge_center) < BRIDGE_OPENING else 0
+		# Guard rails on the bridge and along the top of the banked turn.
+		if s > bridge_start + 45.0 and s < bridge_end - 45.0:
+			mark |= RAIL_LEFT | RAIL_RIGHT
+		elif s > bank_start + 45.0 and s < bank_end - 45.0:
+			mark |= RAIL_RIGHT
+		flags[i] = mark
 
 
 ## Replaces the corners of a polyline by arcs and samples the result.
@@ -301,21 +369,20 @@ func _jump_height(ds: float) -> float:
 
 ## Teardrop-shaped loop, tighter at the top. The road is a geodesic wound around
 ## the loop's axis, so a car entering straight needs no steering to come out.
-func _loop_profile() -> Dictionary:
+## It enters along `heading` and comes out `shift` metres away towards `side`.
+func _loop_profile(heading: Vector3, side: Vector3, shift: float, top_radius: float, bottom_radius: float) -> Dictionary:
 	var steps := 1440
 	var profile_length := 0.0
 	var forward := 0.0
 	var radius_at := func(phi: float) -> float:
-		return lerpf(LOOP_TOP_RADIUS, LOOP_BOTTOM_RADIUS, (1.0 + cos(phi)) * 0.5)
+		return lerpf(top_radius, bottom_radius, (1.0 + cos(phi)) * 0.5)
 	for i in steps:
 		var phi := TAU * (i + 0.5) / steps
 		var dl: float = radius_at.call(phi) * TAU / steps
 		profile_length += dl
 		forward += dl * cos(phi)
-	var slant := asin(LOOP_SHIFT / (profile_length - forward))
+	var slant := asin(shift / (profile_length - forward))
 
-	var heading := Vector3(-1, 0, 0)
-	var side := Vector3(0, 0, 1) # The exit is on the left-hand side.
 	var plane := heading * cos(slant) - side * sin(slant)
 	var axis := heading * sin(slant) + side * cos(slant)
 	var points: Array[Vector3] = [Vector3.ZERO]
@@ -370,31 +437,41 @@ func _add_traffic_frame(pos: Vector3, tangent: Vector3, up: Vector3, half: float
 
 func _build_road_mesh() -> void:
 	var mesh := MeshBuilder.new()
-	for i in count:
-		_road_segment(mesh, i, (i + 1) % count)
-	_bridge_details(mesh)
-	_bypass_mesh(mesh)
-	_start_line(mesh)
+	_build_roads(mesh)
 	add_child(mesh.build_instance())
 	_add_collision(_road_faces, &"road")
 	_add_collision(_structure_faces, &"structure")
 
 
-func _road_segment(mesh: MeshBuilder, i: int, j: int) -> void:
+func _build_roads(mesh: MeshBuilder) -> void:
+	for i in count:
+		_road_segment(mesh, i, (i + 1) % count)
+	_bridge_details(mesh)
+	_bypass_mesh(mesh)
+	_start_line(mesh, 0.0)
+
+
+## `sink` and `shoulder_sink` lower the surface at both ends, where two roads overlap.
+func _road_segment(mesh: MeshBuilder, i: int, j: int, sink := Vector2.ZERO, shoulder_sink := Vector2.ZERO) -> void:
+	var mark := flags[i]
+	if mark & NO_ROAD:
+		return
 	var s := distances[i]
 	var in_loop := s >= loop_start - 0.1 and s < loop_end - 0.1
-	var on_bridge := absf(s - bridge_center) < BRIDGE_OPENING
+	var on_bridge := mark & OPEN != 0
 	var asphalt := ASPHALT_A if int(s / 16.0) % 2 == 0 else ASPHALT_B
 	var edge_i := rights[i] * half_widths[i]
 	var edge_j := rights[j] * half_widths[j]
 	var out_i := rights[i] * (half_widths[i] + SHOULDER)
 	var out_j := rights[j] * (half_widths[j] + SHOULDER)
-	var a := positions[i]
-	var b := positions[j]
+	var a := positions[i] + Vector3.DOWN * sink.x
+	var b := positions[j] + Vector3.DOWN * sink.y
+	var da := Vector3.DOWN * shoulder_sink.x
+	var db := Vector3.DOWN * shoulder_sink.y
 	_road_quad(mesh, a - edge_i, a + edge_i, b + edge_j, b - edge_j, asphalt)
-	_road_quad(mesh, a - out_i, a - edge_i, b - edge_j, b - out_j, SHOULDER_COLOR)
-	_road_quad(mesh, a + edge_i, a + out_i, b + out_j, b + edge_j, SHOULDER_COLOR)
-	if fmod(s, 12.0) < 4.0:
+	_road_quad(mesh, a - out_i + da, a - edge_i + da, b - edge_j + db, b - out_j + db, SHOULDER_COLOR)
+	_road_quad(mesh, a + edge_i + da, a + out_i + da, b + out_j + db, b + edge_j + db, SHOULDER_COLOR)
+	if fmod(s, 12.0) < 4.0 and sink == Vector2.ZERO:
 		var lift_i := ups[i] * 0.02
 		var lift_j := ups[j] * 0.02
 		var w_i := rights[i] * 0.12
@@ -411,14 +488,13 @@ func _road_segment(mesh: MeshBuilder, i: int, j: int) -> void:
 		_solid_quad(mesh, a - out_i + down_i, a - out_i, b - out_j, b - out_j + down_j, CONCRETE)
 		_solid_quad(mesh, a + out_i, a + out_i + down_i, b + out_j + down_j, b + out_j, CONCRETE)
 	else:
-		_skirt(mesh, a - out_i, b - out_j, false)
-		_skirt(mesh, a + out_i, b + out_j, true)
-
-	# Guard rails on the bridge and along the top of the banked turn.
-	if s > bridge_start + 45.0 and s < bridge_end - 45.0:
+		if not mark & NO_LEFT:
+			_skirt(mesh, a - out_i, b - out_j, false)
+		if not mark & NO_RIGHT:
+			_skirt(mesh, a + out_i, b + out_j, true)
+	if mark & RAIL_LEFT and not mark & NO_LEFT:
 		_rail(mesh, a - out_i, b - out_j, i, j)
-		_rail(mesh, a + out_i, b + out_j, i, j)
-	elif s > bank_start + 45.0 and s < bank_end - 45.0:
+	if mark & RAIL_RIGHT and not mark & NO_RIGHT:
 		_rail(mesh, a + out_i, b + out_j, i, j)
 
 
@@ -492,12 +568,13 @@ func _bypass_mesh(mesh: MeshBuilder) -> void:
 			mesh.quad(a - ra * 0.12 + lift, a + ra * 0.12 + lift, b + rb * 0.12 + lift, b - rb * 0.12 + lift, LINE_COLOR)
 
 
-func _start_line(mesh: MeshBuilder) -> void:
-	var frame := frame_at(0.0)
-	var cell := ROAD_HALF_WIDTH * 2.0 / 12.0
+func _start_line(mesh: MeshBuilder, s: float) -> void:
+	var frame := frame_at(s)
+	var half := half_widths[index_at(s)]
+	var cell := half * 2.0 / 12.0
 	for row in 3:
 		for column in 12:
-			var corner := Vector3(-ROAD_HALF_WIDTH + column * cell, 0.03, -row * cell)
+			var corner := Vector3(-half + column * cell, 0.03, -row * cell)
 			var color := Color.WHITE if (row + column) % 2 == 0 else Color(0.05, 0.05, 0.05)
 			mesh.quad(frame * corner, frame * (corner + Vector3(cell, 0, 0)),
 					frame * (corner + Vector3(cell, 0, -cell)), frame * (corner + Vector3(0, 0, -cell)), color)

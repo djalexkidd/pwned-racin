@@ -34,14 +34,15 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | Test | Covers |
 | --- | --- |
 | `menu_test` | Menus, transmission screen, pause, replay skip, missed loop, time up |
-| `clutch_test` | Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
+| `clutch_test` | N/D lever in automatic. Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
 | `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
-| `stunt_test` | Prints survival of the jump, loop and bridge by speed (no pass/fail) |
-| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline |
+| `harddrivin_test` | Circuit selection; dimensions, continuous road, fork, respawn of the Hard Drivin' circuit |
+| `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin` for that circuit |
+| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
-| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay). Needs a display |
+| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
 
 - Always pass `--no-wheel` in automated runs, otherwise the game grabs and moves the real wheel.
@@ -49,6 +50,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   time, so a `GAME_OVER` is not a regression by itself: run it a few times, or use `--no-traffic`.
 - Set `main.settings.persistent = false` before adding `Main` to the tree, so that tests never
   overwrite the player's options, records or hall of fame.
+- Set `main.settings.circuit` there too: tests must not depend on the last circuit played.
 - To make traffic intangible in a test, set `vehicle.solid = false` (not the collision layers,
   which `TrafficVehicle` manages itself).
 - A script with a parse error can make a test print errors forever: run `--import` first and cap
@@ -72,9 +74,12 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `main.gd` | States, clock, checkpoints, respawn, menus (`_menu_items`, `_activate`, `_change_option`), cameras |
 | `car.gd` | Player physics, both gearboxes, crash rules, force feedback computation |
 | `controls.gd` | Merges wheel, gamepad and keyboard; `take(action)` for presses, `is_held(action)` |
-| `track.gd` | Generates the circuit, its collision, the traffic path, `locate()`, respawn points |
+| `circuits.gd` | List of the circuits and their names, `create(id)` |
+| `harddrivin_track.gd`, `harddrivin_data.gd` | The arcade circuit (extends `Track`) and its road joints |
+| `track.gd` | Base class and original circuit: generates the road, its collision, the traffic path, `locate()`, respawn points |
 | `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
 | `replay.gd` | Records the last seconds, plays them back from the side |
+| `explosion.gd` | Fireball, wreckage, flames and smoke of the car in the replay |
 | `autopilot.gd` | Drives the car seen in the aerial title view, the car after the finish, and the tests |
 | `hud.gd` | Dashboard, messages, menu drawing |
 | `transmission_screen.gd`, `hall_screen.gd` | Full-screen black pages, drawn under the HUD |
@@ -85,7 +90,31 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 
 `World` (track, scenery, car, traffic) is pausable; `Main`, `Controls` and `Sfx` always process.
 
-### Track
+### Circuits
+
+- `Main.load_circuit(id)` swaps `track`, `scenery` and `traffic` under `World`; each circuit is built
+  once, when first needed. Never keep a reference to these three across a race start.
+- `settings.circuit` is the choice, `track.id` what is loaded. Records and hall tables are per circuit;
+  those of the original one keep their old names in the save files.
+- Clock (`start_time`, `extensions`), respawn zones, autopilot limits and title camera belong to the track.
+
+### Hard Drivin' circuit
+
+- `harddrivin_circuit.md` documents the source data. `HardDrivinData` holds the joints in metres,
+  recentred: x = Y - 1590, z = 1370 - X. The game does not need the ROM.
+- Two routes, SPEED and STUNT. `use_route()` swaps all the centreline arrays and landmarks, so the rest
+  of the code sees a single lap; missing landmarks are `Track.ABSENT`. Samples and distances match on
+  both routes up to the fork, where `follow()` picks the branch the car is on.
+- `s = 0` is the finish line, the race starts at `start_distance` (194 m), so the first lap is shorter.
+- Joints are resampled every 2 m and smoothed. The loop is generated by `_loop_profile` (same height and
+  place as the original, but a teardrop) and the road narrows there. The banking height is recomputed.
+- `flags` tells `_road_segment` what to build. `_mark_openings` opens embankments over other roads,
+  `_mark_overlaps` shares the road at the fork and the merge. The ground is cut along the underpasses.
+- Traffic only runs on the speed route: rails cannot cross the open bridge.
+- The smoothing (`HEIGHT_REACH`) decides whether the drop-off and the bridge are survivable: run
+  `stunt_test -- --harddrivin` after touching it.
+
+### Original track
 
 - A figure-eight of about 2.7 km. The plan is a polyline with rounded corners (`corners` in
   `_build_centreline`), closed by the loop; then heights and banking are added.
@@ -98,7 +127,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - Traffic takes a ground-level detour around the loop (`traffic_frames`).
 - The banked turn needs its long blends (`BANK_BLEND`): shorter ones threw the car in the air.
 - `curvature_at` is measured in plan view on purpose, so that slopes do not count as turns.
-- After changing the layout, check `respawn_distance`, the checkpoints, `Main.EXTENSIONS`, and run
+- After changing the layout, check `respawn_zones`, the checkpoints, `extensions`, and run
   `stunt_test` and `race_test`.
 
 ### Car
@@ -108,7 +137,10 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   `IMPACT_LIMIT`, traffic above `TRAFFIC_IMPACT_LIMIT`, or lying on the roof.
 - `driver_override` replaces the driver. It also disables the stick gearbox, stalling and the car's
   force feedback.
-- **AUTO - NO CLUTCH**: shifts alone, ignores the lever and clutch; braking at a standstill reverses.
+- **AUTO - NO CLUTCH**: shifts alone, no clutch; braking at a standstill reverses. The lever must be in any of the four
+  gears (all mean D); in N the car is in neutral and accelerating shows "PUT STICK ON D". Without a
+  lever it is always in D. A missing lever looks like one in N: `Controls.has_shifter` is assumed true
+  once the wheel reports, until a paddle is pressed.
 - **STICK - MUST USE CLUTCH**: starts in neutral. Without the clutch, a gear is refused and grinds.
   The engine has its own inertia and is coupled by a progressive clutch (`CLUTCH_GRIPS`,
   `CLUTCH_OPEN`); it stalls below `STALL_RPM`. It restarts with the clutch down or in neutral.
@@ -119,6 +151,15 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 
 - Godot only supports rumble, hence `addons/racing_wheel`: a dependency-free C GDExtension
   (class `RacingWheel`) using Linux evdev. The built `.so` is x86_64.
+- The extension mixes and sends the force from its own thread at 250 Hz: physics ticks run in bursts,
+  once per rendered frame, too coarse for vibrations and damping. The game only sets targets:
+  `set_force`, `set_vibration(channel, Hz, amplitude)`, `set_damping`. They fade out when not
+  refreshed (0.5 s for the force, 0.15 s for the rest), so set them on every tick.
+- `Car._update_force_feedback`: torque from the front tyres (pneumatic trail that vanishes past peak
+  grip, caster trail, uneven drag, bumps), soft-compressed, plus compensation of the wheel's gear
+  friction. `_update_vibrations` fills the four channels (surface, tyres, engine, jolt). If the
+  force feels too strong or weak, tune `FULL_TORQUE`; if it rattles when straight, lower
+  `GEAR_FRICTION`.
 - Force sign: positive pushes the wheel **right**. Verified on the real G29, whose evdev level is
   inverted (`FORCE_SIGN`).
 - Until the wheel sends its first report the kernel shows 0 on every axis, which would read as all
@@ -126,7 +167,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - evdev axes: 0 steering, 1 clutch, 2 throttle, 5 brake. Buttons are counted from 0 in the code.
 - The ignition key is the Enter button inside the red dial, "button 24" for the user (index 23).
   Index 24 (PS) is accepted too, in case of a numbering mix-up. Cross only validates menus.
-- `Main._set_state` zeroes the force, so none carries over to the next screen. A state that wants
+- `Main._set_state` calls `Controls.release_wheel()` (force, vibrations, damping), so none carries over to the next screen. A state that wants
   force (transmission centring, initials notches) sets it on each physics tick.
 
 ### Crash and replay
@@ -136,16 +177,18 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `instant-replay.ogg` plays during the replay. A random `pwnedN.ogg` starts early so that the shouted,
   saturated word "PWNED" lands exactly on the impact; its time in each file is in `Sfx.PWNED_WORD`.
   Any new or edited file needs its value measured.
+- At the impact of the replay (never in the live crash) the car explodes and burns until the end. `Replay`
+  steps `Explosion` itself, in real time; `Car.set_burnt` blackens the paint. `Replay.stop()` puts it all out.
 - While the announcer speaks, the replay is eased towards the audio clock. If there is too little
   footage before the crash, the first frame is held.
 
 ### Game rules
 
-- Start with `START_TIME` seconds, plus `EXTENSIONS` at the three checkpoints and the finish line.
-- Hall of fame: ten entries per table, one table for AUTO and one for STICK. Finished races only,
+- Start with `track.start_time` seconds, plus `track.extensions` at the checkpoints and the finish line.
+- Hall of fame: ten entries per table, one table for AUTO and one for STICK on each circuit. Finished races only,
   ranked by time, score breaking ties. After the initials the tables are shown, then the main menu.
-- `credit.ogg` plays on START GAME and RACE AGAIN. The transmission is chosen on its own screen
-  (10 s limit), never in the options. RESTART RACE keeps the current one.
+- `credit.ogg` plays on START GAME and RACE AGAIN. The transmission (steering) and the
+  circuit (up / down) are chosen on their own screen (10 s limit), never in the options. RESTART RACE keeps the current one.
 
 ## Traps already met
 

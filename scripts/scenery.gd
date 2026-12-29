@@ -1,17 +1,42 @@
 class_name Scenery
 extends Node3D
-## Decoration around the circuit: house, gas station, signs, trees, cows, hills.
+## Decoration around the circuits: houses, gas station, signs, trees, cows, hills.
 
 const FONT := preload("res://assets/fonts/LiberationSerif-Regular.ttf")
 const WALL := Color("d8d0b8")
 const RED := Color("c01810")
 const GREY := Color("a0a0a4")
 const DARK := Color("26262a")
+const YELLOW := Color("f0b010")
+const BLUE := Color("1848b0")
+
+# Objects of the Hard Drivin' circuit at their place in the arcade game, as x, z.
+const HD_BARNS: Array[Vector2] = [Vector2(859, -93), Vector2(-660, -630), Vector2(-564, 72)]
+const HD_HOUSES: Array[Vector2] = [Vector2(812, -89), Vector2(-892, -286), Vector2(-613, 33)]
+const HD_STORES: Array[Vector2] = [Vector2(218, 552), Vector2(-803, -395), Vector2(-867, -390)]
+const HD_HUT := Vector2(-922, -289)
+const HD_COWS: Array[Vector2] = [Vector2(-640, -655), Vector2(-440, -60), Vector2(-200, 180)]
+## The barn and the cow standing level with the top of the hill.
+const HD_KNOLL := Vector3(434, 12.19, -71)
+const HD_TRAIN: Array[Vector2] = [Vector2(-102, -178), Vector2(-163.5, -253.6)]
+## Curve signs: x, height, z.
+const HD_RIGHT_CURVES: Array[Vector3] = [
+	Vector3(379, 12.19, -114.4), Vector3(308.5, 0, 433.6), Vector3(-231.8, 0, -87.6), Vector3(-163.8, 0, -300.9),
+	Vector3(851, 0, 195.7), Vector3(768.9, 0, -73.8), Vector3(591.5, 0, -145.2), Vector3(519.2, 6.1, -146.4),
+	Vector3(-297, 0, -2.1), Vector3(-347.2, 0, 184),
+]
+const HD_LEFT_CURVES: Array[Vector3] = [
+	Vector3(-789.4, 0, -506.8), Vector3(-566, 0, -627.8), Vector3(-839, 0, -406.8), Vector3(-293.3, 0, -562.9),
+	Vector3(-803, 0, -83.3), Vector3(-171.5, 0, 363.4), Vector3(-496.5, 0, 9), Vector3(-591.4, 0, 476.2),
+]
 
 var track: Track
 var _mesh := MeshBuilder.new()
 var _body := StaticBody3D.new()
 var _rng := RandomNumberGenerator.new()
+var _reserved: Array[Vector2] = [] # Kept free of trees.
+var _woods := Rect2(-600, -540, 1020, 980)
+var _tree_count := 170
 
 
 func _init(on_track: Track) -> void:
@@ -23,16 +48,81 @@ func _init(on_track: Track) -> void:
 func _ready() -> void:
 	_body.set_meta(&"surface", &"structure")
 	add_child(_body)
+	if track.id == Circuits.HARD_DRIVIN:
+		_hard_drivin()
+	else:
+		_pwned()
+	add_child(_mesh.build_instance())
+
+
+func _pwned() -> void:
+	_reserved = [Vector2(-95, 27), Vector2(-105, -25), Vector2(190, -230)]
 	_house(Transform3D(Basis(Vector3.UP, PI), Vector3(-95, 0, 27)))
 	_gas_station(Transform3D(Basis.IDENTITY, Vector3(-105, 0, -30)))
 	_barn(Transform3D(Basis(Vector3.UP, 0.5), Vector3(190, 0, -230)))
-	_street_lamps()
-	_gates()
+	_street_lamps([30.0, 80.0, 130.0, 230.0, 280.0])
+	_gate(0.0, "START / FINISH", Color("202024"))
 	_signs()
 	_trees()
-	_cows()
-	_hills()
-	add_child(_mesh.build_instance())
+	for i in 12:
+		var herd := Vector3(60, 0, -110) if i < 7 else Vector3(-330, 0, 180)
+		_cow(herd + Vector3(_rng.randf_range(-22, 22), 0, _rng.randf_range(-22, 22)))
+	_hills(1250.0, 1600.0, -80.0)
+
+
+func _hard_drivin() -> void:
+	_woods = Rect2(-1000, -735, 2000, 1480)
+	_tree_count = 420
+	for at in HD_BARNS:
+		_barn(_beside_road(at, 20.0))
+	for at in HD_HOUSES:
+		_house(_beside_road(at, 22.0))
+	for at in HD_STORES:
+		_store(_beside_road(at, 19.0))
+	_hut(_beside_road(HD_HUT, 14.0))
+	_mesh.xform = Transform3D.IDENTITY
+	var knoll := Vector3(HD_KNOLL.x, 0, HD_KNOLL.z)
+	_mesh.cylinder(knoll, 25.0, 16.0, HD_KNOLL.y, 9, Color("2f6b22").lightened(0.05))
+	_solid(Transform3D.IDENTITY, knoll + Vector3(0, 6, 0), Vector3(32, 12, 32))
+	_barn(Transform3D(Basis(Vector3.UP, -PI * 0.5), HD_KNOLL + Vector3(4, 0, 4)))
+	_reserved.append(Vector2(knoll.x, knoll.z))
+	for at in HD_COWS:
+		_cow(Vector3(at.x, 0, at.y))
+		_cow(Vector3(at.x - 4.0, 0, at.y + 7.0))
+	_railway()
+	# The speed track flies over the finish line: its sign stands before the bridge.
+	_gate(track.length - 24.0, "FINISH", Color("202024"))
+	_gate(track.start_distance, "START", Color("202024"))
+	_street_lamps([45.0, 95.0, 145.0, 220.0])
+	var fork: float = (track as HardDrivinTrack).fork
+	_board(fork - 60.0, -1.0, "SPEED TRACK\nSTRAIGHT ON", BLUE, Color.WHITE)
+	_board(fork - 60.0, 1.0, "STUNT TRACK\nTURN RIGHT", RED, Color.WHITE)
+	for route in track.route_count():
+		track.use_route(route)
+		_signs()
+		_curve_signs()
+	track.use_route(0)
+	_trees()
+	_hills(1500.0, 1900.0, 0.0)
+
+
+## Frame of a building facing the nearest road, moved away from it if too close.
+func _beside_road(at: Vector2, clearance: float) -> Transform3D:
+	var from := Vector3(at.x, 0, at.y)
+	var away := Vector3.ZERO
+	var best := INF
+	for route in track.route_count():
+		track.use_route(route)
+		for p in track.positions:
+			var offset := Vector3(from.x - p.x, 0, from.z - p.z)
+			if offset.length_squared() < best:
+				best = offset.length_squared()
+				away = offset
+	track.use_route(0)
+	away = away.normalized()
+	from += away * maxf(clearance - sqrt(best), 0.0)
+	_reserved.append(Vector2(from.x, from.z))
+	return Transform3D(Basis(Vector3.UP.cross(-away), Vector3.UP, -away), from)
 
 
 func _solid(at: Transform3D, center: Vector3, size: Vector3) -> void:
@@ -139,20 +229,67 @@ func _barn(at: Transform3D) -> void:
 	_solid(at, Vector3(-13, 5, 0), Vector3(4.4, 10, 4.4))
 
 
-func _street_lamps() -> void:
-	for s: float in [30.0, 80.0, 130.0, 230.0, 280.0]:
+## Small shop with a red fascia, facing +Z.
+func _store(at: Transform3D) -> void:
+	_mesh.xform = at
+	_mesh.box(Vector3(0, 1.9, 0), Vector3(14, 3.8, 8), WALL)
+	_mesh.box(Vector3(0, 4.3, 0.4), Vector3(15, 1.0, 9.4), RED, Vector4(0.6, 0.6, 0.6, 0.6), Color("d0d0d0"))
+	_mesh.box(Vector3(-3.2, 1.7, 4.03), Vector3(5.5, 2.2, 0.1), Color("4870a8"))
+	_mesh.box(Vector3(3.4, 1.4, 4.03), Vector3(1.6, 2.8, 0.1), DARK)
+	_text(at * Transform3D(Basis.IDENTITY, Vector3(0, 4.25, 5.14)), "STORE", 0.8, Color.WHITE)
+	_solid(at, Vector3(0, 2.4, 0), Vector3(14, 4.8, 8))
+
+
+func _hut(at: Transform3D) -> void:
+	_mesh.xform = at
+	_mesh.box(Vector3(0, 1.3, 0), Vector3(5, 2.6, 4), Color("a98b5d"))
+	_gable(Vector3(0, 2.6, 0), Vector3(6, 1.7, 5), Color("6a4a28"), Color("a98b5d"))
+	_mesh.box(Vector3(0, 1.0, 2.03), Vector3(1.1, 2.0, 0.1), DARK)
+	_solid(at, Vector3(0, 2, 0), Vector3(5, 4, 4))
+
+
+## Rails over the speed track's underpass, and the train parked by the overpass.
+func _railway() -> void:
+	var along := HardDrivinTrack.RAILWAY_ALONG
+	_rails(HardDrivinTrack.RAILWAY, along, 95.0)
+	var line := (HD_TRAIN[1] - HD_TRAIN[0]).normalized()
+	var frame := _rails((HD_TRAIN[0] + HD_TRAIN[1]) * 0.5, line, 62.0)
+	_mesh.xform = frame
+	# Locomotive at the front (-Z), then the cars.
+	_mesh.box(Vector3(0, 1.0, 49), Vector3(2.8, 0.8, 16), DARK)
+	_mesh.box(Vector3(0, 2.6, 50), Vector3(2.4, 2.4, 12), Color("c02020"))
+	_mesh.box(Vector3(0, 3.1, 44), Vector3(2.8, 3.4, 4), Color("c02020"), Vector4(0.2, 0.2, 0.2, 0.2), DARK)
+	_solid(frame, Vector3(0, 2.4, 49), Vector3(3, 4.8, 16))
+	for i in 4:
+		var z := 31.0 - i * 18.0
+		_mesh.box(Vector3(0, 0.9, z), Vector3(2.6, 0.6, 16), DARK)
+		_mesh.box(Vector3(0, 2.7, z), Vector3(3.0, 3.0, 15), Color("d9c98f") if i % 2 == 0 else Color("8a5a38"))
+		_solid(frame, Vector3(0, 2.2, z), Vector3(3, 4.4, 16))
+
+
+## Straight railway of `reach` metres on each side. -Z of the frame goes `along`.
+func _rails(center: Vector2, along: Vector2, reach: float) -> Transform3D:
+	var forward := Vector3(along.x, 0, along.y)
+	var frame := Transform3D(Basis(forward.cross(Vector3.UP), Vector3.UP, -forward), Vector3(center.x, 0, center.y))
+	_mesh.xform = frame
+	for i in range(int(-reach / 1.5), int(reach / 1.5) + 1):
+		_mesh.box(Vector3(0, 0.02, i * 1.5), Vector3(2.6, 0.12, 0.5), Color("5a3a1c"))
+	for x: float in [-0.75, 0.75]:
+		_mesh.box(Vector3(x, 0.14, 0), Vector3(0.1, 0.14, reach * 2.0), Color("a8a8b0"))
+	for i in range(int(-reach / 12.0), int(reach / 12.0) + 1):
+		var at := frame * Vector3(0, 0, i * 12.0)
+		_reserved.append(Vector2(at.x, at.z))
+	return frame
+
+
+func _street_lamps(distances: Array[float]) -> void:
+	for s in distances:
 		var frame := track.frame_at(s)
 		_mesh.xform = frame.translated_local(Vector3(-8.6, 0, 0))
 		_mesh.box(Vector3(0, 3.6, 0), Vector3(0.2, 7.2, 0.2), GREY)
 		_mesh.box(Vector3(1.4, 7.2, 0), Vector3(2.8, 0.14, 0.14), GREY)
 		_mesh.box(Vector3(3.2, 7.2, 0), Vector3(1.5, 0.16, 0.4), Color("f4f4f0"))
 		_solid(_mesh.xform, Vector3(0, 3.6, 0), Vector3(0.3, 7.2, 0.3))
-
-
-func _gates() -> void:
-	_gate(0.0, "START / FINISH", Color("202024"))
-	for s in track.checkpoints:
-		_gate(s, "CHECKPOINT", Color("1848b0"))
 
 
 func _gate(s: float, text: String, color: Color) -> void:
@@ -167,10 +304,20 @@ func _gate(s: float, text: String, color: Color) -> void:
 
 
 func _signs() -> void:
-	_warning(track.jump_start - 70.0, "JUMP\nSLOW 35", Color("f0b010"), Color.BLACK)
-	_warning(track.bank_start - 6.0, "BANKED\nTURN", Color("f0b010"), Color.BLACK)
-	_warning(track.loop_start - 105.0, "LOOP\n70 MPH +", RED, Color.WHITE)
-	_warning(track.loop_start - 70.0, "TRAFFIC\nKEEP RIGHT", Color("1848b0"), Color.WHITE)
+	for s in track.checkpoints:
+		_gate(s, "CHECKPOINT", BLUE)
+	if track.jump_start >= 0.0:
+		_board(track.jump_start - 70.0, 1.0, track.jump_advice, YELLOW, Color.BLACK)
+	if track.bank_start >= 0.0:
+		_board(track.bank_start - 6.0, 1.0, "BANKED\nTURN", YELLOW, Color.BLACK)
+	if track.loop_start >= 0.0:
+		_board(track.loop_start - 105.0, 1.0, "LOOP\n70 MPH +", RED, Color.WHITE)
+	if not track.bypass_points.is_empty():
+		_board(track.loop_start - 70.0, 1.0, "TRAFFIC\nKEEP RIGHT", BLUE, Color.WHITE)
+	var arcade := track as HardDrivinTrack
+	if arcade != null and arcade.dropoff_start >= 0.0:
+		_board(arcade.dropoff_start - 45.0, 1.0, "DROP-OFF\nSLOW 30", YELLOW, Color.BLACK)
+		_board(track.bridge_start - 60.0, 1.0, "OPEN BRIDGE\n50 MPH", RED, Color.WHITE)
 	# Chevrons on the outside of the tight, unbanked corners.
 	for s in range(0, int(track.length), 14):
 		if s > track.bank_start and s < track.bank_end or s > track.loop_start - 40.0 and s < track.loop_end + 40.0:
@@ -190,8 +337,40 @@ func _signs() -> void:
 			_mesh.quad(points[0], points[1], points[2], points[3], Color.WHITE)
 
 
-func _warning(s: float, text: String, color: Color, ink: Color) -> void:
-	var frame := track.frame_at(s).translated_local(Vector3(9.0, 0, 0))
+## Yellow signs of the arcade game, on the side of the road nearest to them.
+func _curve_signs() -> void:
+	for right: bool in [true, false]:
+		for at in HD_RIGHT_CURVES if right else HD_LEFT_CURVES:
+			var best := INF
+			var found := 0
+			for i in track.count:
+				var d := track.positions[i].distance_squared_to(at)
+				if d < best:
+					best = d
+					found = i
+			var reach := track.half_widths[found] + 2.2
+			var side := signf((at - track.positions[found]).dot(track.rights[found]))
+			# Signs of the shared road are placed once, with the first route.
+			if best > 400.0 or track.flags[found] & Track.NO_ROAD:
+				continue
+			var frame := track.frame_at(track.distances[found]).translated_local(Vector3(side * reach, 0, 0))
+			_mesh.xform = frame
+			_mesh.box(Vector3(0, 0.9, 0), Vector3(0.12, 1.8, 0.12), GREY)
+			_mesh.xform = frame.translated_local(Vector3(0, 2.6, 0)).rotated_local(Vector3.BACK, PI * 0.25)
+			_mesh.box(Vector3.ZERO, Vector3(1.5, 1.5, 0.08), YELLOW)
+			_mesh.xform = frame.translated_local(Vector3(0, 2.6, 0.05))
+			var turn := 1.0 if right else -1.0
+			_mesh.box(Vector3(-turn * 0.25, -0.2, 0), Vector3(0.18, 0.8, 0.02), Color.BLACK)
+			_mesh.box(Vector3(0, 0.2, 0), Vector3(0.6, 0.18, 0.02), Color.BLACK)
+			var tip := [Vector3(turn * 0.6, 0.2, 0.01), Vector3(turn * 0.25, 0.5, 0.01), Vector3(turn * 0.25, -0.1, 0.01)]
+			if not right:
+				tip.reverse()
+			_mesh.tri(tip[0], tip[1], tip[2], Color.BLACK)
+
+
+## Road sign on the right (side 1) or the left (-1).
+func _board(s: float, side: float, text: String, color: Color, ink: Color) -> void:
+	var frame := track.frame_at(s).translated_local(Vector3(side * (track.half_widths[track.index_at(s)] + 3.5), 0, 0))
 	_mesh.xform = frame
 	_mesh.box(Vector3(0, 1.2, 0), Vector3(0.16, 2.4, 0.16), GREY)
 	_mesh.box(Vector3(0, 3.1, 0), Vector3(3.8, 1.9, 0.1), color)
@@ -201,8 +380,8 @@ func _warning(s: float, text: String, color: Color, ink: Color) -> void:
 func _trees() -> void:
 	_mesh.xform = Transform3D.IDENTITY
 	var planted := 0
-	while planted < 170:
-		var at := Vector3(_rng.randf_range(-600, 420), 0, _rng.randf_range(-540, 440))
+	while planted < _tree_count:
+		var at := Vector3(_rng.randf_range(_woods.position.x, _woods.end.x), 0, _rng.randf_range(_woods.position.y, _woods.end.y))
 		if not _is_free(at, 15.0):
 			continue
 		planted += 1
@@ -219,33 +398,30 @@ func _trees() -> void:
 
 
 func _is_free(at: Vector3, margin: float) -> bool:
-	for reserved: Vector3 in [Vector3(-95, 0, 27), Vector3(-105, 0, -25), Vector3(190, 0, -230)]:
-		if at.distance_to(reserved) < 34.0:
+	for reserved in _reserved:
+		if Vector2(at.x, at.z).distance_to(reserved) < 34.0:
 			return false
 	return track.distance_to_road(at) > margin
 
 
-func _cows() -> void:
-	for i in 12:
-		var herd := Vector3(60, 0, -110) if i < 7 else Vector3(-330, 0, 180)
-		var at := herd + Vector3(_rng.randf_range(-22, 22), 0, _rng.randf_range(-22, 22))
-		if not _is_free(at, 9.0):
-			continue
-		_mesh.xform = Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), at)
-		_mesh.box(Vector3(0, 1.05, 0), Vector3(0.8, 0.8, 1.8), Color("f0f0ec"))
-		_mesh.box(Vector3(0, 1.2, 0.3), Vector3(0.84, 0.52, 0.6), DARK)
-		_mesh.box(Vector3(0, 1.4, -1.15), Vector3(0.45, 0.45, 0.7), DARK)
-		_mesh.box(Vector3(0, 1.3, -1.5), Vector3(0.36, 0.26, 0.12), Color("e8a0a0"))
-		for x: float in [-0.28, 0.28]:
-			for z: float in [-0.7, 0.7]:
-				_mesh.box(Vector3(x, 0.33, z), Vector3(0.18, 0.66, 0.18), Color("e0e0dc"))
+func _cow(at: Vector3) -> void:
+	if not _is_free(at, 9.0):
+		return
+	_mesh.xform = Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), at)
+	_mesh.box(Vector3(0, 1.05, 0), Vector3(0.8, 0.8, 1.8), Color("f0f0ec"))
+	_mesh.box(Vector3(0, 1.2, 0.3), Vector3(0.84, 0.52, 0.6), DARK)
+	_mesh.box(Vector3(0, 1.4, -1.15), Vector3(0.45, 0.45, 0.7), DARK)
+	_mesh.box(Vector3(0, 1.3, -1.5), Vector3(0.36, 0.26, 0.12), Color("e8a0a0"))
+	for x: float in [-0.28, 0.28]:
+		for z: float in [-0.7, 0.7]:
+			_mesh.box(Vector3(x, 0.33, z), Vector3(0.18, 0.66, 0.18), Color("e0e0dc"))
 
 
-func _hills() -> void:
+func _hills(from: float, to: float, center_x: float) -> void:
 	_mesh.xform = Transform3D.IDENTITY
 	for i in 34:
 		var angle := TAU * i / 34.0 + _rng.randf_range(-0.05, 0.05)
-		var distance := _rng.randf_range(1250, 1600)
-		var at := Vector3(cos(angle) * distance - 80, -2, sin(angle) * distance)
+		var distance := _rng.randf_range(from, to)
+		var at := Vector3(cos(angle) * distance + center_x, -2, sin(angle) * distance)
 		var color := Color("48704a").lerp(Color("7a86a0"), _rng.randf())
 		_mesh.cylinder(at, _rng.randf_range(180, 300), _rng.randf_range(0, 40), _rng.randf_range(50, 170), 7, color)

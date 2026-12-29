@@ -5,6 +5,10 @@
  * Godot only exposes gamepad rumble, not real force feedback, hence this file.
  * It has no dependency besides libc and gdextension_interface.h.
  *
+ * The game only updates once per rendered frame, too coarse for vibrations and
+ * for damping. A thread therefore owns the force while the wheel is open: it
+ * mixes everything and updates the wheel 250 times per second.
+ *
  * Exposed to GDScript as the RefCounted class `RacingWheel`:
  *   open() -> bool               find and open the wheel, disable autocenter
  *   close()                      stop all forces and release the device
@@ -14,6 +18,10 @@
  *   get_button(index) -> bool    button index in joystick numbering
  *   has_report() -> bool         false until the wheel sent its first report
  *   set_force(force) -> bool     constant force, -1 (left) .. 1 (right)
+ *   set_vibration(channel, frequency, amplitude)
+ *                                sine added to the force; Hz, amplitude 0..1
+ *   set_damping(amount)          force resisting each turn per second of rotation
+ *   release()                    drop the force, vibrations and damping at once
  *   set_leds(count)              light 0..5 rev LEDs
  */
 #include "gdextension_interface.h"
@@ -22,22 +30,50 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
+#include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #define VENDOR_LOGITECH 0x046d
 /* Sign turning "positive force = push the wheel right" into an evdev level. */
 #define FORCE_SIGN -1.0
 #define LED_COUNT 5
+#define VIBRATION_CHANNELS 4
+#define FORCE_PERIOD_NS 4000000L
+/* Time constant hiding the steps between two updates from the game, in seconds. */
+#define FORCE_SMOOTHING 0.006
+#define VIBRATION_SMOOTHING 0.015
+#define SPEED_SMOOTHING 0.012
+#define MAX_DAMPING_FORCE 0.35
+/* Everything fades out when the game stops updating it, e.g. if it freezes. */
+#define FORCE_TIMEOUT 0.5
+#define VIBRATION_TIMEOUT 0.15
+/* Full travel of the steering axis, in turns (900 degrees). */
+#define AXIS_TURNS 2.5
 #define BITS_PER_LONG (8 * sizeof(long))
 #define TEST_BIT(bit, array) (((array)[(bit) / BITS_PER_LONG] >> ((bit) % BITS_PER_LONG)) & 1UL)
 #define BIT_LONGS(max) ((max) / BITS_PER_LONG + 1)
 
 typedef struct {
+	double frequency;
+	double amplitude;
+} Vibration;
+
+typedef struct {
 	int fd;
+	pthread_t thread;
+	int thread_running;
+	pthread_mutex_t lock; /* Guards the fields below, down to `effects_updated`. */
+	int quit;
+	double force;
+	double damping;
+	Vibration vibrations[VIBRATION_CHANNELS];
+	double force_updated, effects_updated;
 	int effect_id;
 	int last_level;
 	int has_report;
@@ -149,9 +185,97 @@ static int upload_force(Wheel *w, int level) {
 	return 1;
 }
 
+static double now(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+static double clamp(double value, double limit) {
+	return value != value ? 0.0 : value > limit ? limit : value < -limit ? -limit : value;
+}
+
+/* Steering position in turns. Returns 0 on failure. */
+static int read_turns(Wheel *w, double *turns) {
+	struct input_absinfo a;
+	if (ioctl(w->fd, EVIOCGABS(ABS_X), &a) < 0 || a.maximum <= a.minimum) {
+		return 0;
+	}
+	*turns = (double)(a.value - a.minimum) / (double)(a.maximum - a.minimum) * AXIS_TURNS;
+	return 1;
+}
+
+static void *force_loop(void *userdata) {
+	Wheel *w = userdata;
+	const struct timespec period = { 0, FORCE_PERIOD_NS };
+	double force = 0.0, speed = 0.0, last_turns = 0.0;
+	double amplitudes[VIBRATION_CHANNELS] = { 0 }, phases[VIBRATION_CHANNELS] = { 0 };
+	int has_turns = 0;
+	double last = now();
+	for (;;) {
+		nanosleep(&period, NULL);
+		double time = now(), dt = time - last;
+		last = time;
+		dt = dt < 0.0005 ? 0.0005 : dt > 0.05 ? 0.05 : dt;
+
+		Vibration vibrations[VIBRATION_CHANNELS];
+		pthread_mutex_lock(&w->lock);
+		int quit = w->quit;
+		int effects = time - w->effects_updated < VIBRATION_TIMEOUT;
+		double target = time - w->force_updated < FORCE_TIMEOUT ? w->force : 0.0;
+		double damping = effects ? w->damping : 0.0;
+		memcpy(vibrations, w->vibrations, sizeof(vibrations));
+		pthread_mutex_unlock(&w->lock);
+		if (quit) {
+			return NULL;
+		}
+
+		double turns;
+		if (read_turns(w, &turns)) {
+			double raw = has_turns ? (turns - last_turns) / dt : 0.0;
+			speed += (raw - speed) * (1.0 - exp(-dt / SPEED_SMOOTHING));
+			last_turns = turns;
+			has_turns = 1;
+		}
+		force += (target - force) * (1.0 - exp(-dt / FORCE_SMOOTHING));
+		if (fabs(target - force) < 0.0002) {
+			force = target;
+		}
+		double total = force - clamp(speed * damping, MAX_DAMPING_FORCE);
+		for (int i = 0; i < VIBRATION_CHANNELS; i++) {
+			double wanted = effects ? vibrations[i].amplitude : 0.0;
+			amplitudes[i] += (wanted - amplitudes[i]) * (1.0 - exp(-dt / VIBRATION_SMOOTHING));
+			if (wanted == 0.0 && amplitudes[i] < 0.001) {
+				amplitudes[i] = phases[i] = 0.0;
+				continue;
+			}
+			phases[i] = fmod(phases[i] + vibrations[i].frequency * dt, 1.0);
+			total += amplitudes[i] * sin(phases[i] * 2.0 * M_PI);
+		}
+		int level = (int)(FORCE_SIGN * clamp(total, 1.0) * 32767.0);
+		if (level != w->last_level) {
+			upload_force(w, level);
+		}
+	}
+}
+
+static void release_wheel(Wheel *w) {
+	pthread_mutex_lock(&w->lock);
+	w->force = w->damping = 0.0;
+	memset(w->vibrations, 0, sizeof(w->vibrations));
+	pthread_mutex_unlock(&w->lock);
+}
+
 static void close_wheel(Wheel *w) {
 	if (w->fd < 0) {
 		return;
+	}
+	if (w->thread_running) {
+		pthread_mutex_lock(&w->lock);
+		w->quit = 1;
+		pthread_mutex_unlock(&w->lock);
+		pthread_join(w->thread, NULL);
+		w->thread_running = 0;
 	}
 	if (w->effect_id >= 0) {
 		upload_force(w, 0);
@@ -248,6 +372,13 @@ static int open_wheel(Wheel *w) {
 	(void)ignored;
 	set_leds(w, 0);
 	poll_wheel(w);
+	release_wheel(w);
+	w->quit = 0;
+	w->thread_running = pthread_create(&w->thread, NULL, force_loop, w) == 0;
+	if (!w->thread_running) {
+		close_wheel(w);
+		return 0;
+	}
 	return 1;
 }
 
@@ -274,12 +405,29 @@ static int set_force(Wheel *w, double force) {
 	if (w->fd < 0) {
 		return 0;
 	}
-	force = force != force ? 0.0 : force > 1.0 ? 1.0 : force < -1.0 ? -1.0 : force;
-	int level = (int)(FORCE_SIGN * force * 32767.0);
-	if (level == w->last_level) {
-		return 1;
+	pthread_mutex_lock(&w->lock);
+	w->force = clamp(force, 1.0);
+	w->force_updated = now();
+	pthread_mutex_unlock(&w->lock);
+	return 1;
+}
+
+static void set_vibration(Wheel *w, int channel, double frequency, double amplitude) {
+	if (channel < 0 || channel >= VIBRATION_CHANNELS) {
+		return;
 	}
-	return upload_force(w, level);
+	pthread_mutex_lock(&w->lock);
+	w->vibrations[channel].frequency = fabs(clamp(frequency, 100.0));
+	w->vibrations[channel].amplitude = fabs(clamp(amplitude, 1.0));
+	w->effects_updated = now();
+	pthread_mutex_unlock(&w->lock);
+}
+
+static void set_damping(Wheel *w, double amount) {
+	pthread_mutex_lock(&w->lock);
+	w->damping = fabs(clamp(amount, 1.0));
+	w->effects_updated = now();
+	pthread_mutex_unlock(&w->lock);
 }
 
 /* ---------------------------------------------------------- Godot binding */
@@ -300,24 +448,30 @@ static GDExtensionVariantFromTypeConstructorFunc variant_from_bool, variant_from
 static GDExtensionTypeFromVariantConstructorFunc int_from_variant, float_from_variant;
 static Name class_name, parent_name;
 
-typedef enum { M_OPEN, M_CLOSE, M_POLL, M_GET_AXIS, M_GET_HAT, M_GET_BUTTON, M_HAS_REPORT, M_SET_FORCE, M_SET_LEDS, M_COUNT } MethodId;
+typedef enum { M_OPEN, M_CLOSE, M_POLL, M_GET_AXIS, M_GET_HAT, M_GET_BUTTON, M_HAS_REPORT, M_SET_FORCE, M_SET_LEDS, M_SET_VIBRATION, M_SET_DAMPING, M_RELEASE, M_COUNT } MethodId;
+
+#define MAX_ARGS 3
 
 typedef struct {
 	const char *name;
 	GDExtensionVariantType ret;
-	GDExtensionVariantType arg; /* NIL when the method takes no argument. */
+	int argc;
+	GDExtensionVariantType args[MAX_ARGS];
 } Method;
 
 static const Method methods[M_COUNT] = {
-	[M_OPEN] = { "open", GDEXTENSION_VARIANT_TYPE_BOOL, GDEXTENSION_VARIANT_TYPE_NIL },
-	[M_CLOSE] = { "close", GDEXTENSION_VARIANT_TYPE_NIL, GDEXTENSION_VARIANT_TYPE_NIL },
-	[M_POLL] = { "poll", GDEXTENSION_VARIANT_TYPE_BOOL, GDEXTENSION_VARIANT_TYPE_NIL },
-	[M_GET_AXIS] = { "get_axis", GDEXTENSION_VARIANT_TYPE_FLOAT, GDEXTENSION_VARIANT_TYPE_INT },
-	[M_GET_HAT] = { "get_hat", GDEXTENSION_VARIANT_TYPE_INT, GDEXTENSION_VARIANT_TYPE_INT },
-	[M_GET_BUTTON] = { "get_button", GDEXTENSION_VARIANT_TYPE_BOOL, GDEXTENSION_VARIANT_TYPE_INT },
-	[M_HAS_REPORT] = { "has_report", GDEXTENSION_VARIANT_TYPE_BOOL, GDEXTENSION_VARIANT_TYPE_NIL },
-	[M_SET_FORCE] = { "set_force", GDEXTENSION_VARIANT_TYPE_BOOL, GDEXTENSION_VARIANT_TYPE_FLOAT },
-	[M_SET_LEDS] = { "set_leds", GDEXTENSION_VARIANT_TYPE_NIL, GDEXTENSION_VARIANT_TYPE_INT },
+	[M_OPEN] = { "open", GDEXTENSION_VARIANT_TYPE_BOOL, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
+	[M_CLOSE] = { "close", GDEXTENSION_VARIANT_TYPE_NIL, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
+	[M_POLL] = { "poll", GDEXTENSION_VARIANT_TYPE_BOOL, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
+	[M_GET_AXIS] = { "get_axis", GDEXTENSION_VARIANT_TYPE_FLOAT, 1, { GDEXTENSION_VARIANT_TYPE_INT } },
+	[M_GET_HAT] = { "get_hat", GDEXTENSION_VARIANT_TYPE_INT, 1, { GDEXTENSION_VARIANT_TYPE_INT } },
+	[M_GET_BUTTON] = { "get_button", GDEXTENSION_VARIANT_TYPE_BOOL, 1, { GDEXTENSION_VARIANT_TYPE_INT } },
+	[M_HAS_REPORT] = { "has_report", GDEXTENSION_VARIANT_TYPE_BOOL, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
+	[M_SET_FORCE] = { "set_force", GDEXTENSION_VARIANT_TYPE_BOOL, 1, { GDEXTENSION_VARIANT_TYPE_FLOAT } },
+	[M_SET_LEDS] = { "set_leds", GDEXTENSION_VARIANT_TYPE_NIL, 1, { GDEXTENSION_VARIANT_TYPE_INT } },
+	[M_SET_VIBRATION] = { "set_vibration", GDEXTENSION_VARIANT_TYPE_NIL, 3, { GDEXTENSION_VARIANT_TYPE_INT, GDEXTENSION_VARIANT_TYPE_FLOAT, GDEXTENSION_VARIANT_TYPE_FLOAT } },
+	[M_SET_DAMPING] = { "set_damping", GDEXTENSION_VARIANT_TYPE_NIL, 1, { GDEXTENSION_VARIANT_TYPE_FLOAT } },
+	[M_RELEASE] = { "release", GDEXTENSION_VARIANT_TYPE_NIL, 0, { GDEXTENSION_VARIANT_TYPE_NIL } },
 };
 
 typedef union {
@@ -326,7 +480,8 @@ typedef union {
 	double f;
 } Value;
 
-static Value dispatch(MethodId id, Wheel *w, Value arg) {
+static Value dispatch(MethodId id, Wheel *w, const Value *args) {
+	const Value arg = args[0];
 	Value r = { .i = 0 };
 	switch (id) {
 		case M_OPEN: r.b = (GDExtensionBool)open_wheel(w); break;
@@ -338,6 +493,9 @@ static Value dispatch(MethodId id, Wheel *w, Value arg) {
 		case M_HAS_REPORT: r.b = (GDExtensionBool)w->has_report; break;
 		case M_SET_FORCE: r.b = (GDExtensionBool)set_force(w, arg.f); break;
 		case M_SET_LEDS: set_leds(w, (int)arg.i); break;
+		case M_SET_VIBRATION: set_vibration(w, (int)args[0].i, args[1].f, args[2].f); break;
+		case M_SET_DAMPING: set_damping(w, arg.f); break;
+		case M_RELEASE: release_wheel(w); break;
 		case M_COUNT: break;
 	}
 	return r;
@@ -346,19 +504,21 @@ static Value dispatch(MethodId id, Wheel *w, Value arg) {
 static void method_call(void *userdata, GDExtensionClassInstancePtr instance, const GDExtensionConstVariantPtr *args,
 		GDExtensionInt argc, GDExtensionVariantPtr ret, GDExtensionCallError *error) {
 	const Method *m = userdata;
-	int expected = m->arg != GDEXTENSION_VARIANT_TYPE_NIL;
+	int expected = m->argc;
 	if (argc != expected) {
 		error->error = argc < expected ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
 		error->expected = expected;
 		return;
 	}
-	Value arg = { .i = 0 };
-	if (m->arg == GDEXTENSION_VARIANT_TYPE_INT) {
-		int_from_variant(&arg, (GDExtensionVariantPtr)args[0]);
-	} else if (m->arg == GDEXTENSION_VARIANT_TYPE_FLOAT) {
-		float_from_variant(&arg, (GDExtensionVariantPtr)args[0]);
+	Value values[MAX_ARGS] = { { .i = 0 } };
+	for (int i = 0; i < m->argc; i++) {
+		if (m->args[i] == GDEXTENSION_VARIANT_TYPE_INT) {
+			int_from_variant(&values[i], (GDExtensionVariantPtr)args[i]);
+		} else {
+			float_from_variant(&values[i], (GDExtensionVariantPtr)args[i]);
+		}
 	}
-	Value r = dispatch((MethodId)(m - methods), instance, arg);
+	Value r = dispatch((MethodId)(m - methods), instance, values);
 	switch (m->ret) {
 		case GDEXTENSION_VARIANT_TYPE_BOOL: variant_from_bool(ret, &r); break;
 		case GDEXTENSION_VARIANT_TYPE_INT: variant_from_int(ret, &r); break;
@@ -370,11 +530,11 @@ static void method_call(void *userdata, GDExtensionClassInstancePtr instance, co
 
 static void method_ptrcall(void *userdata, GDExtensionClassInstancePtr instance, const GDExtensionConstTypePtr *args, GDExtensionTypePtr ret) {
 	const Method *m = userdata;
-	Value arg = { .i = 0 };
-	if (m->arg != GDEXTENSION_VARIANT_TYPE_NIL) {
-		memcpy(&arg, args[0], sizeof(arg)); /* int and float are both 64 bits. */
+	Value values[MAX_ARGS] = { { .i = 0 } };
+	for (int i = 0; i < m->argc; i++) {
+		memcpy(&values[i], args[i], sizeof(values[i])); /* int and float are both 64 bits. */
 	}
-	Value r = dispatch((MethodId)(m - methods), instance, arg);
+	Value r = dispatch((MethodId)(m - methods), instance, values);
 	if (m->ret == GDEXTENSION_VARIANT_TYPE_BOOL) {
 		*(GDExtensionBool *)ret = r.b;
 	} else if (m->ret != GDEXTENSION_VARIANT_TYPE_NIL) {
@@ -389,6 +549,7 @@ static GDExtensionObjectPtr create_instance(void *userdata, GDExtensionBool noti
 	Wheel *w = calloc(1, sizeof(Wheel));
 	w->fd = -1;
 	w->effect_id = -1;
+	pthread_mutex_init(&w->lock, NULL);
 	for (int i = 0; i < LED_COUNT; i++) {
 		w->led_fds[i] = -1;
 	}
@@ -400,6 +561,7 @@ static void free_instance(void *userdata, GDExtensionClassInstancePtr instance) 
 	(void)userdata;
 	if (instance) {
 		close_wheel(instance);
+		pthread_mutex_destroy(&((Wheel *)instance)->lock);
 		free(instance);
 	}
 }
@@ -419,16 +581,22 @@ static void initialize(void *userdata, GDExtensionInitializationLevel level) {
 	info.free_instance_func = free_instance;
 	register_class(library, &class_name, &parent_name, &info);
 
-	static Name empty_name, empty_string, arg_name;
+	static Name empty_name, empty_string, arg_names[MAX_ARGS];
 	string_name_new(&empty_name, "", 1);
-	string_name_new(&arg_name, "value", 1);
+	string_name_new(&arg_names[0], "value", 1);
+	string_name_new(&arg_names[1], "frequency", 1);
+	string_name_new(&arg_names[2], "amplitude", 1);
 	string_new(&empty_string, "");
 	for (int i = 0; i < M_COUNT; i++) {
 		Name method_name;
 		string_name_new(&method_name, methods[i].name, 1);
 		GDExtensionPropertyInfo ret = { methods[i].ret, &empty_name, &empty_name, 0, &empty_string, 6 };
-		GDExtensionPropertyInfo arg = { methods[i].arg, &arg_name, &empty_name, 0, &empty_string, 6 };
-		GDExtensionClassMethodArgumentMetadata arg_meta = GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE;
+		GDExtensionPropertyInfo args[MAX_ARGS];
+		GDExtensionClassMethodArgumentMetadata args_meta[MAX_ARGS];
+		for (int j = 0; j < MAX_ARGS; j++) {
+			args[j] = (GDExtensionPropertyInfo){ methods[i].args[j], &arg_names[j], &empty_name, 0, &empty_string, 6 };
+			args_meta[j] = GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE;
+		}
 		GDExtensionClassMethodInfo method;
 		memset(&method, 0, sizeof(method));
 		method.name = &method_name;
@@ -438,9 +606,9 @@ static void initialize(void *userdata, GDExtensionInitializationLevel level) {
 		method.method_flags = GDEXTENSION_METHOD_FLAGS_DEFAULT;
 		method.has_return_value = methods[i].ret != GDEXTENSION_VARIANT_TYPE_NIL;
 		method.return_value_info = &ret;
-		method.argument_count = methods[i].arg != GDEXTENSION_VARIANT_TYPE_NIL;
-		method.arguments_info = &arg;
-		method.arguments_metadata = &arg_meta;
+		method.argument_count = methods[i].argc;
+		method.arguments_info = args;
+		method.arguments_metadata = args_meta;
 		register_method(library, &class_name, &method);
 	}
 }

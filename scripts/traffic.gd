@@ -29,9 +29,10 @@ func _init(on_track: Track) -> void:
 
 
 func _ready() -> void:
-	for i in FLEET.size():
+	for i in track.traffic_count:
+		var model: Array = FLEET[i % FLEET.size()]
 		var vehicle := TrafficVehicle.new()
-		vehicle.setup(FLEET[i][0], Color(FLEET[i][1]))
+		vehicle.setup(model[0], Color(model[1]))
 		vehicle.lane = 1.0 if i % 2 == 0 else -1.0
 		vehicle.cruise = randf_range(13.0, 18.0)
 		add_child(vehicle)

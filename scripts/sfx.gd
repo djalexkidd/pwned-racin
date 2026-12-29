@@ -25,6 +25,7 @@ var _effects := AudioStreamPlayer.new()
 var _credit := AudioStreamPlayer.new()
 var _jingle := AudioStreamPlayer.new()
 var _pwned := AudioStreamPlayer.new()
+var _blast := AudioStreamPlayer.new()
 var _streams := {}
 var _last_pwned := -1
 
@@ -50,8 +51,10 @@ func _ready() -> void:
 	_effects.max_polyphony = 4
 	_jingle.stream = REPLAY_JINGLE
 	_credit.stream = CREDIT
+	_blast.stream = _explosion_sound()
+	_blast.volume_db = -9.0 # The word "PWNED" is shouted over it.
 	_credit.volume_db = 10.0 # The recording is very quiet.
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _effects, _credit, _jingle, _pwned]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _effects, _credit, _jingle, _pwned, _blast]:
 		add_child(player)
 	silence_car()
 
@@ -117,7 +120,13 @@ func play_pwned() -> void:
 	create_tween().tween_property(_jingle, "volume_db", -14.0, 0.15)
 
 
+## Has its own player: it is long, and must stop with the replay.
+func play_explosion() -> void:
+	_blast.play()
+
+
 func stop_replay() -> void:
+	_blast.stop()
 	_jingle.stop()
 	_pwned.stop()
 
@@ -218,6 +227,27 @@ func _crash_sound() -> AudioStreamWAV:
 			sound += sin(TAU * partial * t) * 0.12 * exp(-t * 6.0)
 		if t > 0.15 and randf() < 0.012:
 			sound += noise * 0.6 * exp(-t * 1.8)
+		samples.append(sound * 0.8)
+	return _to_stream(samples, false)
+
+
+## Deep boom, then the fire roaring and crackling until the end of the replay.
+func _explosion_sound() -> AudioStreamWAV:
+	var samples := PackedFloat32Array()
+	var low := 0.0
+	var roar := 0.0
+	var crackle := 0.0
+	var total := int(4.8 * RATE)
+	for i in total:
+		var t := float(i) / RATE
+		var noise := randf_range(-1.0, 1.0)
+		low = lerpf(low, noise, 0.05)
+		roar = lerpf(roar, noise, 0.02)
+		crackle = randf_range(0.3, 1.0) if randf() < 0.0008 else crackle * 0.985
+		var sound := low * 5.0 * exp(-t * 2.2) + noise * 0.3 * exp(-t * 14.0)
+		sound += sin(TAU * (34.0 * t - 5.0 * exp(-t * 6.0))) * 0.7 * exp(-t * 2.8)
+		var fire := minf(t * 2.0, 1.0) * minf((total - i) / (0.5 * RATE), 1.0)
+		sound += (roar * 1.6 + noise * crackle * 0.45) * fire
 		samples.append(sound * 0.8)
 	return _to_stream(samples, false)
 

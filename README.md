@@ -22,31 +22,43 @@ Requires Godot 4.8. Linux only for the force feedback wheel; keyboard and gamepa
 | Pause | Options | Esc | Start |
 | Menus, skip replay | D-pad, Cross, Circle | Arrows, Enter, Backspace | D-pad, A, B |
 
-Choose the transmission before each race by steering left or right, then turn the key (10 seconds).
+Before each race, choose the transmission by steering left or right and the circuit with up / down
+(D-pad on the wheel), then turn the key (10 seconds).
 
-**AUTO - NO CLUTCH** shifts by itself; hold the brake at a standstill to reverse.
+**AUTO - NO CLUTCH** shifts by itself; hold the brake at a standstill to reverse. With the
+H-shifter, put the lever in any of the four gears (D), no clutch needed; the middle is neutral.
+No H-shifter on your wheel? Press a paddle once to drive without it.
 **STICK - MUST USE CLUTCH** refuses any gear unless the clutch is down. Release it slowly with
 some throttle: dumping it, or stopping in gear, stalls the engine. To restart, push the clutch
 down (or select neutral) and turn the ignition key. After a crash the engine is off in both modes: turn the key. Reverse is one gear below neutral.
 Force feedback strength and wheel rotation are in the options menu.
 
+## Circuits
+
+- **PWNED RACIN'** (2.7 km): the original figure-eight.
+- **HARD DRIVIN'**: the arcade circuit at full scale (see `harddrivin_circuit.md`). At the top of the
+  first hill, go straight on for the SPEED TRACK (4.5 km, fast, with traffic) or turn right for the
+  STUNT TRACK (3.2 km: drop-off, open bridge, 38 m loop, jump, banked turn). Choose again on every lap.
+
 ## Hall of fame
 
-Finishing the three laps with one of the ten best times earns a place in the AUTO or STICK table.
+Each circuit has its own AUTO and STICK tables. Finishing the three laps with one of the ten best times earns a place.
 Turn the wheel to pick each of the three initials, then press the red dial or the throttle.
-Circle erases. The tables are then shown, before returning to the main menu, where HALL OF FAME opens them again. Tables are saved in `hall_of_fame.cfg` in Godot's user data folder.
+Circle erases. The tables are then shown, before returning to the main menu, where HALL OF FAME opens them again (left / right changes circuit). Tables are saved in `hall_of_fame.cfg` in Godot's user data folder.
 
 ## Driving tips
 
 - Jump: 45 mph (70 km/h) at most, or the landing wrecks the car.
 - Loop: at least 60 mph (95 km/h), keep the wheel straight. The detour is for traffic only.
+- Hard Drivin' open bridge: 40 to 55 mph (65 to 90 km/h). Slower falls short, faster lands too hard.
 
 ## Code
 
 - `scripts/main.gd` game flow, timing, cameras and menus. Time budget constants are at the top.
 - `scripts/track.gd` circuit generation: edit the corner list or constants to change the layout.
+- `scripts/harddrivin_track.gd`, `scripts/harddrivin_data.gd` the arcade circuit and its road joints.
 - `scripts/car.gd` vehicle physics, crash rules and force feedback.
-- `scripts/transmission_screen.gd` AUTO / STICK choice screen.
+- `scripts/transmission_screen.gd` transmission and circuit choice screen.
 - `scripts/hall_of_fame.gd` saved tables, `scripts/hall_screen.gd` initials entry and display.
 - `scripts/replay.gd` instant replay. `scripts/traffic.gd` traffic. `scripts/hud.gd` dashboard.
 - `addons/racing_wheel/` small C extension driving the wheel through evdev, since Godot only

@@ -10,6 +10,7 @@ var failures := 0
 func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	main.settings.circuit = Circuits.PWNED
 	root.add_child(main)
 	_run()
 
@@ -43,10 +44,25 @@ func _run() -> void:
 	await _press(KEY_ENTER)
 	_check("credit sound plays", main.sfx._credit.playing)
 	_check("transmission screen", main.state == Main.State.TRANSMISSION and main.transmission.visible and not main.transmission.stick)
-	await _press(KEY_RIGHT)
-	_check("right selects stick", main.transmission.stick)
+	var screen := main.transmission
+	var middle := (TransmissionScreen.AUTO_X + TransmissionScreen.STICK_X) * 0.5
+	_check("arrow starts in the middle", absf(screen.arrow_x() - middle) < 1.0)
+	_key(KEY_RIGHT, true)
+	var last := screen.arrow_x()
+	var step := 0.0
+	for i in 60:
+		await process_frame
+		step = maxf(step, absf(screen.arrow_x() - last))
+		last = screen.arrow_x()
+	_key(KEY_RIGHT, false)
+	_check("arrow glides to stick (largest step %.0f)" % step, step < 40.0 and absf(last - TransmissionScreen.STICK_X) < 1.0)
+	_check("right selects stick", screen.stick)
 	await _ticks(120)
-	_check("choice stays once the wheel is centred", main.transmission.stick)
+	_check("choice stays once the wheel is centred", screen.stick and absf(screen.arrow_x() - middle) < 1.0)
+	_check("neutral lit", screen.lit_slot() == TransmissionScreen.NEUTRAL_SLOT)
+	for gear: int in [1, 2, 3, 4]:
+		screen.lever_gear = gear
+		_check("gear %d lit" % gear, screen.lit_slot() == gear - 1)
 	await _press(KEY_ESCAPE)
 	_check("escape returns to the title", main.state == Main.State.TITLE and not main.transmission.visible)
 	await _press(KEY_ENTER)
@@ -57,6 +73,12 @@ func _run() -> void:
 	await _press(KEY_ENTER)
 	await _press(KEY_LEFT)
 	_check("left selects auto", not main.transmission.stick)
+	_check("auto without a lever: D lit", screen.lit_slot() == 0)
+	screen.has_lever = true
+	screen.lever_gear = 0
+	_check("auto, lever in N: N lit", screen.lit_slot() == TransmissionScreen.NEUTRAL_SLOT)
+	screen.lever_gear = 3
+	_check("auto, lever in third: that D lit", screen.lit_slot() == 2)
 	await _ticks(1260)
 	_check("race starts", main.state == Main.State.COUNTDOWN)
 	await _ticks(480)
@@ -78,7 +100,15 @@ func _run() -> void:
 	_check("replay runs, jingle plays", main.state == Main.State.REPLAY and main.sfx._jingle.playing and not main.windshield.visible)
 	await _ticks(560)
 	_check("a pwned sound plays", main.sfx._pwned.playing and main.sfx._pwned.stream in Sfx.PWNED)
+	main.replay.start(1.0) # Again, to watch the impact itself.
+	var early := main.replay.explosion.active
+	for i in 1200:
+		if main.replay.explosion.active:
+			break
+		await _ticks(1)
+	_check("the car explodes at the impact, not before", not early and main.replay._impact_sent and main.replay.explosion.active and main.car.visual.get_child(0).material_override != null)
 	await _press(KEY_ENTER)
+	_check("fire is out after the replay", not main.replay.explosion.visible and main.car.visual.get_child(0).material_override == null and not main.sfx._blast.playing)
 	_check("replay skipped, back in the race", main.state == Main.State.RACING and not main.car.has_crashed and not main.sfx._jingle.playing)
 
 	# Sit on the detour next to the loop.

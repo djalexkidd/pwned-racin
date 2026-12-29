@@ -1,7 +1,7 @@
 class_name TransmissionScreen
 extends Control
 ## "Choose transmission type" screen shown before a race, after the original
-## arcade screen. Steering picks AUTO or STICK. Sits behind the dashboard.
+## arcade screen. Steering picks AUTO or STICK, up and down pick the circuit. Sits behind the dashboard.
 
 const SERIF := Hud.SERIF
 const PIXEL := Hud.PIXEL
@@ -9,7 +9,10 @@ const PIXEL := Hud.PIXEL
 const LAYOUT := Vector2(648, 320)
 const AUTO_X := 146.0
 const STICK_X := 530.0
+const NEUTRAL_SLOT := 4
 const PIVOT := Vector2(330, 330)
+## Share of the full steering at which the arrow is right under a choice.
+const ARROW_REACH := 0.6
 
 const IDLE := Color("1c6b2c")
 const YELLOW := Color("ffff20")
@@ -22,7 +25,13 @@ const SKIN := Color("a8704c")
 const SKIN_DARK := Color("7c4c30")
 
 var stick := false
+## One of Circuits.IDS.
+var circuit := Circuits.PWNED
 var steer := 0.0
+## Gear the H-pattern lever is in, 0 for neutral, -1 for reverse.
+var lever_gear := 0
+## False when there is no lever: the automatic gearbox is then always in D.
+var has_lever := false
 var time_left := 0.0
 var key_name := "ENTER"
 
@@ -35,6 +44,27 @@ func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+
+
+## Shows the wheel where it is when the screen opens, without catching up.
+func snap_steer(to: float) -> void:
+	steer = to
+	_steer_shown = to
+
+
+## Follows the wheel, straight ahead being halfway between the two choices.
+func arrow_x() -> float:
+	return lerpf(AUTO_X, STICK_X, clampf(_steer_shown / ARROW_REACH, -1.0, 1.0) * 0.5 + 0.5)
+
+
+## Slot of the gate shown in red: the lever's. Reverse has no slot: it counts as
+## N in automatic, and gives -1 (none) with the stick gearbox.
+func lit_slot() -> int:
+	if not stick:
+		if not has_lever:
+			return 0
+		return lever_gear - 1 if lever_gear > 0 else NEUTRAL_SLOT
+	return NEUTRAL_SLOT if lever_gear == 0 else (lever_gear - 1 if lever_gear > 0 else -1)
 
 
 func _process(delta: float) -> void:
@@ -50,20 +80,31 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
 	_text(SERIF, Vector2(324, 27), "CHOOSE TRANSMISSION TYPE", 27, Color.WHITE)
 	_text(SERIF, Vector2(324, 51), "TURN KEY TO START", 25, YELLOW)
-	_text(PIXEL, Vector2(326, 79), str(ceili(time_left)), 10, Color("ff2020"))
+	_text(PIXEL, Vector2((AUTO_X + STICK_X) * 0.5, 104), str(ceili(time_left)), 10, Color("ff2020"))
 
 	_option(AUTO_X, "AUTO", "NO CLUTCH", not stick)
 	_option(STICK_X, "STICK", "MUST USE CLUTCH", stick)
 	draw_set_transform(_origin, 0.0, Vector2(_ratio, _ratio))
-	var arrow_x := STICK_X if stick else AUTO_X
 	var arrow := PackedVector2Array()
 	for p: Vector2 in [Vector2(-11, 55), Vector2(11, 55), Vector2(11, 66), Vector2(20, 66), Vector2(0, 83), Vector2(-20, 66), Vector2(-11, 66), Vector2(-11, 55)]:
-		arrow.append(p + Vector2(arrow_x, 0))
+		arrow.append(p + Vector2(arrow_x(), 0))
 	draw_polyline(arrow, Color.WHITE, 1.6)
 	_gate(STICK_X if stick else AUTO_X)
+	_circuit()
 	_steering_wheel()
 	_text(PIXEL, Vector2(330, 274), "STEER TO CHOOSE", 8, CYAN)
 	_text(PIXEL, Vector2(330, 287), "KEY: " + key_name, 8, CYAN)
+
+
+func _circuit() -> void:
+	var x := (AUTO_X + STICK_X) * 0.5
+	draw_set_transform(_origin, 0.0, Vector2(_ratio, _ratio))
+	draw_rect(Rect2(x - 88, 136, 176, 28), Color.WHITE, false, 1.2)
+	for side: float in [-1.0, 1.0]: # Up and down arrows.
+		var tip := Vector2(x, 150 + side * 25)
+		draw_colored_polygon([tip, tip + Vector2(-8, -side * 7), tip + Vector2(8, -side * 7)], YELLOW)
+	_text(PIXEL, Vector2(x, 119), "CIRCUIT", 8, CYAN)
+	_text(SERIF, Vector2(x, 157), Circuits.TITLES[circuit], 20, Color.WHITE)
 
 
 func _text(font: Font, at: Vector2, text: String, font_size: float, color: Color) -> void:
@@ -82,18 +123,18 @@ func _option(x: float, label: String, detail: String, selected: bool) -> void:
 		draw_rect(Rect2(x - 81, 85, 162, 33), Color.WHITE, false, 1.2)
 
 
-## Gear pattern of the selected gearbox, the gear it starts in shown in red.
+## Gear pattern of the selected gearbox, the gear the lever is in shown in red.
 func _gate(x: float) -> void:
 	var slots: Array[Vector2] = [Vector2(-30, 138), Vector2(-30, 228), Vector2(30, 138), Vector2(30, 228), Vector2(0, 183)]
 	var letters := ["1", "2", "3", "4", "N"] if stick else ["D", "D", "D", "D", "N"]
-	var first := 4 if stick else 0
+	var lit := lit_slot()
 	draw_line(Vector2(x - 30, 138), Vector2(x - 30, 228), LINK, 1.6)
 	draw_line(Vector2(x + 30, 138), Vector2(x + 30, 228), LINK, 1.6)
 	draw_line(Vector2(x - 30, 183), Vector2(x + 30, 183), LINK, 1.6)
 	for i in slots.size():
-		draw_rect(Rect2(slots[i] + Vector2(x - 15, -15), Vector2(30, 30)), Color("701010") if i == first else Color("2c8038"))
+		draw_rect(Rect2(slots[i] + Vector2(x - 15, -15), Vector2(30, 30)), Color("701010") if i == lit else Color("2c8038"))
 	for i in slots.size():
-		_text(SERIF, slots[i] + Vector2(x, 9), letters[i], 27, Color("ff8080") if i == first else LETTER)
+		_text(SERIF, slots[i] + Vector2(x, 9), letters[i], 27, Color("ff8080") if i == lit else LETTER)
 
 
 func _steering_wheel() -> void:

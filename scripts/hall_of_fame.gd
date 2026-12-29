@@ -1,7 +1,7 @@
 class_name HallOfFame
 extends RefCounted
-## Best races, in two separate tables for AUTO and STICK. Ranked by race time,
-## the score breaking ties. Saved between sessions.
+## Best races, in separate tables for each circuit and for AUTO and STICK. Ranked
+## by race time, the score breaking ties. Saved between sessions.
 
 const PATH := "user://hall_of_fame.cfg"
 const SIZE := 10
@@ -9,11 +9,19 @@ const SIZE := 10
 var path := PATH
 var persistent := true
 ## Each entry is {name, time, score}, best first.
-var tables := { "auto": [], "stick": [] }
+var tables := {}
 
 
-static func key_for(automatic: bool) -> String:
-	return "auto" if automatic else "stick"
+func _init() -> void:
+	for circuit in Circuits.IDS:
+		for automatic: bool in [true, false]:
+			tables[key_for(circuit, automatic)] = []
+
+
+## The original circuit keeps the names used when it was the only one.
+static func key_for(circuit: String, automatic: bool) -> String:
+	var key := "auto" if automatic else "stick"
+	return key if circuit == Circuits.PWNED else "%s_%s" % [circuit, key]
 
 
 func load_from_disk() -> void:
@@ -43,8 +51,8 @@ func save_to_disk() -> void:
 
 
 ## Rank this race would get, from 0, or -1 when it does not make the table.
-func rank_of(automatic: bool, time: float, score: int) -> int:
-	var table: Array = tables[key_for(automatic)]
+func rank_of(circuit: String, automatic: bool, time: float, score: int) -> int:
+	var table: Array = tables[key_for(circuit, automatic)]
 	var rank := 0
 	while rank < table.size() and not _is_better({ time = time, score = score }, table[rank]):
 		rank += 1
@@ -52,10 +60,10 @@ func rank_of(automatic: bool, time: float, score: int) -> int:
 
 
 ## Inserts a race and returns its rank, or -1.
-func add(automatic: bool, initials: String, time: float, score: int) -> int:
-	var rank := rank_of(automatic, time, score)
+func add(circuit: String, automatic: bool, initials: String, time: float, score: int) -> int:
+	var rank := rank_of(circuit, automatic, time, score)
 	if rank >= 0:
-		var table: Array = tables[key_for(automatic)]
+		var table: Array = tables[key_for(circuit, automatic)]
 		table.insert(rank, { name = initials, time = time, score = score })
 		table.resize(mini(table.size(), SIZE))
 		save_to_disk()

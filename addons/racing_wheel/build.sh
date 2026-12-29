@@ -3,6 +3,6 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p bin
-"${CC:-cc}" -std=gnu11 -O2 -Wall -Wextra -Wno-cast-function-type -fPIC -shared -fvisibility=hidden \
-	src/racing_wheel.c -o "bin/libracing_wheel.linux.$(uname -m).so"
+"${CC:-cc}" -std=gnu11 -O2 -Wall -Wextra -Wno-cast-function-type -fPIC -shared -pthread -fvisibility=hidden \
+	src/racing_wheel.c -o "bin/libracing_wheel.linux.$(uname -m).so" -lm
 echo "Built addons/racing_wheel/bin/libracing_wheel.linux.$(uname -m).so"

@@ -12,6 +12,7 @@ var failures := 0
 func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	main.settings.circuit = Circuits.PWNED
 	root.add_child(main)
 	_run()
 

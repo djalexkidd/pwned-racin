@@ -1,8 +1,9 @@
 extends SceneTree
 ## Lets the autopilot drive a whole race and prints what happened.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/race_test.gd -- --no-wheel [--no-traffic]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/race_test.gd -- --no-wheel [--no-traffic] [--speed | --stunt]
+## --speed and --stunt run that route of the Hard Drivin' circuit.
 
-const MAX_SECONDS := 420.0
+const MAX_SECONDS := 600.0
 
 var main: Main
 var elapsed := 0.0
@@ -11,12 +12,16 @@ var last_gate := 0
 var crashes := 0
 var started := false
 var top := 0.0
+var stunt := false
 
 
 func _initialize() -> void:
 	seed(4)
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	var arguments := OS.get_cmdline_user_args()
+	stunt = arguments.has("--stunt")
+	main.settings.circuit = Circuits.HARD_DRIVIN if stunt or arguments.has("--speed") else Circuits.PWNED
 	root.add_child(main)
 	main.autopilot_race = true
 
@@ -25,6 +30,7 @@ func _process(delta: float) -> bool:
 	elapsed += delta
 	if not started:
 		var t := main.track
+		t.use_route(int(stunt))
 		print("length %.0f jump %.0f-%.0f bank %.0f-%.0f bridge %.0f-%.0f loop %.0f-%.0f cp %s" % [t.length,
 				t.jump_start, t.jump_end, t.bank_start, t.bank_end, t.bridge_start, t.bridge_end, t.loop_start, t.loop_end, t.checkpoints])
 		started = true

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the autopilot around and saves screenshots of the landmarks, then
 ## crashes on purpose to capture the instant replay.
-## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash]
+## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin]
 
 var main: Main
 var out := "user://"
@@ -14,6 +14,8 @@ func _initialize() -> void:
 			out = argument.trim_prefix("--out=")
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	var arcade := OS.get_cmdline_user_args().has("--harddrivin")
+	main.settings.circuit = Circuits.HARD_DRIVIN if arcade else Circuits.PWNED
 	root.add_child(main)
 	_run()
 
@@ -23,6 +25,8 @@ func _run() -> void:
 	_shot("title")
 	if OS.get_cmdline_user_args().has("--crash"):
 		_crash()
+	elif main.track.id == Circuits.HARD_DRIVIN:
+		_hard_drivin()
 	else:
 		_tour()
 
@@ -56,6 +60,51 @@ func _tour() -> void:
 	quit()
 
 
+## Places the car before each landmark instead of driving two whole laps.
+func _hard_drivin() -> void:
+	main.choose_transmission()
+	await _wait(0.5)
+	_shot("transmission")
+	main.show_hall()
+	await _wait(0.3)
+	_shot("hall")
+	main.autopilot_race = true
+	main.start_race()
+	await _wait(1.5)
+	_shot("countdown")
+	var t := main.track as HardDrivinTrack
+	var speed := HardDrivinTrack.Route.SPEED
+	var stunt := HardDrivinTrack.Route.STUNT
+	var stops := [
+		[speed, t.fork - 80.0, "driver_fork", false], [speed, t.fork + 45.0, "chase_fork_speed", true],
+		[speed, 1810.0, "driver_underpass", false], [speed, 1850.0, "chase_underpass", true],
+		[speed, 2100.0, "driver_overpass", false], [speed, 2175.0, "chase_overpass", true],
+		[speed, t.length - 90.0, "driver_finish", false],
+		[stunt, 0.0, "chase_dropoff", true], [stunt, 1.0, "driver_bridge", false], [stunt, 2.0, "chase_bridge", true],
+		[stunt, 3.0, "driver_loop", false], [stunt, 4.0, "chase_loop", true], [stunt, 5.0, "driver_jump", false],
+		[stunt, 6.0, "driver_crossing", false], [stunt, 7.0, "chase_bank", true], [stunt, 8.0, "chase_crossing", true],
+	]
+	t.use_route(stunt)
+	var places := [t.dropoff_start - 3.0, t.bridge_start - 50.0, t.bridge_center - 14.0, t.loop_start - 60.0,
+			t.loop_start + 30.0, t.jump_start - 50.0, 1840.0, t.bank_start + 110.0, 2670.0]
+	for stop: Array in stops:
+		t.use_route(stop[0])
+		var s: float = places[int(stop[1])] if stop[0] == stunt else stop[1]
+		main.settings.chase_camera = stop[3]
+		main._set_state(Main.State.RACING)
+		main.car.engine_on = true
+		main.hud.title = "" # Of the countdown, cut short.
+		main._place_car(s - 14.0)
+		main.progress = s - 14.0
+		main.next_checkpoint = 1
+		main.time_left = 60.0
+		main.car.linear_velocity = -main.car.global_basis.z * 21.0
+		await _wait(0.65)
+		_shot(stop[2])
+	print("tour done")
+	quit()
+
+
 func _crash() -> void:
 	var t := main.track
 	main.autopilot_race = true
@@ -78,10 +127,10 @@ func _crash() -> void:
 	var begun := Engine.get_physics_frames()
 	await _wait(4.0)
 	_shot("replay")
-	await _wait(1.9)
-	_shot("replay_late")
-	await _wait(1.0)
-	_shot("replay_pwned")
+	await main.replay.impact
+	for moment: Array in [[0.1, "blast"], [0.4, "fireball"], [1.0, "fire"], [2.0, "fire_late"]]:
+		await _wait(moment[0])
+		_shot("replay_" + moment[1])
 	while main.state == Main.State.REPLAY:
 		await process_frame
 	print("replay lasted %.1f s, reason %s, respawn s=%.0f" % [(Engine.get_physics_frames() - begun) / 120.0, main.crash_reason, main.progress])

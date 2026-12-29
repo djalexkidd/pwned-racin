@@ -1,7 +1,8 @@
 class_name Replay
 extends Node
 ## Keeps the last seconds of the race in memory and plays them back from a
-## trackside camera, with slow motion at the moment of the crash.
+## trackside camera, with slow motion at the moment of the crash. The car then
+## explodes and burns until the end.
 
 ## Sent `voice_lead` seconds before the impact, in real time.
 signal voice_cue
@@ -19,6 +20,7 @@ var car: Car
 var traffic: Traffic
 var camera: Camera3D
 var playing := false
+var explosion := Explosion.new()
 ## Values for the dashboard while the replay runs.
 var shown := {}
 
@@ -36,10 +38,14 @@ var _side := Vector3.RIGHT
 var _focus := Vector3.ZERO
 
 
+func _ready() -> void:
+	add_child(explosion)
+
+
 func clear() -> void:
 	_frames.clear()
 	_crash_index = -1
-	playing = false
+	stop()
 
 
 ## Called on every physics tick while the race or the crash is live.
@@ -76,6 +82,7 @@ func has_enough_after() -> bool:
 
 ## `voice_lead` is how long before the impact the announcer must start.
 func start(voice_lead := 0.0) -> void:
+	_put_out()
 	playing = not _frames.is_empty()
 	_time = 0.0
 	_hold = 0.0
@@ -97,6 +104,24 @@ func start(voice_lead := 0.0) -> void:
 
 func stop() -> void:
 	playing = false
+	_put_out()
+
+
+func _put_out() -> void:
+	explosion.reset()
+	car.set_burnt(false)
+
+
+func _explode() -> void:
+	var at: Transform3D = _frames[maxi(_crash_index, 0)].car
+	var next: Transform3D = _frames[mini(maxi(_crash_index, 0) + 1, _frames.size() - 1)].car
+	var ground := Plane(Vector3.UP, at.origin.y - Car.RIDE_HEIGHT)
+	var query := PhysicsRayQueryParameters3D.create(at.origin + Vector3.UP, at.origin + Vector3.DOWN * 30.0, 1, [car.get_rid()])
+	var hit := car.get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and hit.normal.y > 0.5:
+		ground = Plane(hit.normal, hit.position)
+	explosion.start(at, (next.origin - at.origin) / FRAME * SLOW_RATE, ground)
+	car.set_burnt(true)
 
 
 ## Real time left before the impact, slow motion included.
@@ -113,6 +138,7 @@ func advance(delta: float) -> void:
 		voice_cue.emit()
 	if not _impact_sent and _time >= _crash_time:
 		_impact_sent = true
+		_explode()
 		impact.emit()
 	var last := _frames.size() - 1
 	var position := minf(_time / FRAME, last)
@@ -129,6 +155,7 @@ func advance(delta: float) -> void:
 		# Do not smear a vehicle that was teleported between two frames.
 		var jumped := from.origin.distance_squared_to(to.origin) > 25.0
 		traffic.vehicles[k].visual.global_transform = to if jumped else from.interpolate_with(to, t)
+	explosion.advance(delta, at)
 	shown = { speed = a.speed, rpm = a.rpm, gear = a.gear }
 	_move_camera(at, delta)
 	if position >= last:

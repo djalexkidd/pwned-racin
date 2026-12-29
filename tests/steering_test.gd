@@ -10,6 +10,7 @@ var failures := 0
 func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	main.settings.circuit = Circuits.PWNED
 	root.add_child(main)
 	_run()
 
@@ -45,6 +46,31 @@ func _run() -> void:
 	car.linear_velocity = -car.global_basis.z * 20.0 + car.global_basis.x * 4.0
 	await _ticks(12)
 	_check("slide to the right pulls the wheel right (%.2f)" % car.wheel_force, car.wheel_force > 0.1)
+	# Vibrations follow what the tyres do.
+	_check("asphalt is almost smooth", car.wheel_vibrations[Car.Vibration.SURFACE].y < 0.03)
+	car.place(main.track.frame_at(30.0), 0.0)
+	await physics_frame
+	car.linear_velocity = -car.global_basis.z * 25.0
+	controls.throttle = 0.0
+	await _ticks(20)
+	_check("straight line: calm wheel (%.2f)" % car.wheel_force, absf(car.wheel_force) < 0.05)
+	_check("no tyre vibration when rolling", car.wheel_vibrations[Car.Vibration.TYRES].y == 0.0)
+	controls.brake = 1.0
+	await _ticks(20)
+	_check("brakes at the limit are felt", car.wheel_vibrations[Car.Vibration.TYRES].y > 0.0)
+	controls.brake = 0.0
+	# Understeer: past peak grip the wheel must go lighter.
+	var forces: Array[float] = []
+	for lock: float in [0.25, 1.0]:
+		car.place(main.track.frame_at(30.0), 0.0)
+		await physics_frame
+		car.linear_velocity = -car.global_basis.z * 20.0
+		controls.steer = lock
+		await _ticks(12)
+		forces.append(absf(car.wheel_force))
+	_check("sliding front tyres are felt", car.wheel_vibrations[Car.Vibration.TYRES].y > 0.0)
+	_check("the wheel goes light in understeer (%.2f, then %.2f)" % forces, forces[1] < forces[0] * 0.8)
+	controls.steer = 0.0
 	# Acceleration, braking and automatic reverse.
 	car.place(main.track.frame_at(30.0), 0.0)
 	controls.throttle = 1.0

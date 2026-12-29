@@ -36,7 +36,7 @@ func drive(delta: float) -> Dictionary:
 	if not in_loop:
 		var blocked := _nearest(1.0, speed, 4.0 + speed * 1.7)
 		if blocked.gap < INF:
-			if _nearest(-1.0, speed, 45.0 + speed * 3.0).gap == INF and here.s < track.loop_start - 160.0:
+			if _nearest(-1.0, speed, 45.0 + speed * 3.0).gap == INF and (track.loop_start < 0.0 or here.s < track.loop_start - 160.0):
 				lane = -2.75
 			else:
 				limit = minf(limit, blocked.speed + maxf(blocked.gap - 9.0, -4.0) * 0.6)
@@ -54,13 +54,16 @@ func drive(delta: float) -> Dictionary:
 		if s > track.loop_start - 20.0 and s < track.loop_end + 5.0:
 			allowed = 36.0
 		elif respect_jump and s > track.jump_start - 4.0 and s < track.jump_end:
-			allowed = 13.0
+			allowed = track.jump_speed
 		elif s > track.bank_start and s < track.bank_end:
 			allowed = 32.0
 		else:
 			var bend := absf(track.curvature_at(s))
 			if bend > 0.002:
 				allowed = sqrt(9.8 * 1.05 * skill / bend)
+		for zone in track.speed_zones:
+			if s > zone.x and s < zone.y:
+				allowed = minf(allowed, zone.z)
 		limit = minf(limit, sqrt(allowed * allowed + 2.0 * 6.0 * d))
 		d += 8.0
 

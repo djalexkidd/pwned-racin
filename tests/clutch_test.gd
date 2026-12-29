@@ -12,6 +12,7 @@ var grinds := 0
 func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	main.settings.circuit = Circuits.PWNED
 	root.add_child(main)
 	_run()
 
@@ -94,7 +95,33 @@ func _run() -> void:
 	main.settings.automatic = true
 	c.clutch = 0.0
 	await _ticks(120)
-	_check("automatic ignores lever and clutch", car.gear in [2, 3] and not car.stalled)
+	_check("automatic: lever in any gear is D", car.gear in [2, 3] and not car.stalled)
+	c.throttle = 0.0
+	c.shifter_gear = 0
+	await _ticks(5)
+	_check("automatic: lever in N is neutral, no message off the throttle", car.gear == 0 and main.hud.prompt == "")
+	c.throttle = 1.0
+	await _ticks(5)
+	_check("automatic: throttle in N shows the message", main.hud.prompt == "PUT STICK ON D")
+	c.shifter_gear = 1
+	await _ticks(5)
+	_check("automatic: back in D without clutch, in a gear that suits the speed", car.gear > 0 and car._rpm_in(car.gear) < 7200.0 and main.hud.prompt == "")
+	c.throttle = 0.0
+	c.brake = 1.0
+	while car.speed > 0.3:
+		await physics_frame
+	c.shifter_gear = 0
+	await _ticks(120)
+	c.brake = 0.0
+	c.throttle = 1.0
+	await _ticks(120)
+	_check("automatic: does not pull away in N", car.gear == 0 and absf(car.speed) < 1.0)
+	for lever: int in [1, 2, 3, 4]:
+		c.shifter_gear = 0
+		await _ticks(5)
+		c.shifter_gear = lever
+		await _ticks(60)
+		_check("automatic: lever in %d drives" % lever, car.gear > 0 and car.speed > 1.0)
 	# After a crash the engine is off, in automatic too.
 	for automatic: bool in [true, false]:
 		main.settings.automatic = automatic

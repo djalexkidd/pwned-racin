@@ -13,6 +13,7 @@ var failures := 0
 func _initialize() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	main.settings.circuit = Circuits.PWNED
 	main.hall.path = TEST_PATH
 	root.add_child(main)
 	_run()
@@ -25,11 +26,12 @@ func _run() -> void:
 	main.hall.persistent = true
 	var hall := main.hall
 	for i in 12:
-		hall.add(true, "AAA", 300.0 + i, 1000 * i)
+		hall.add(Circuits.PWNED, true, "AAA", 300.0 + i, 1000 * i)
 	_check("table keeps the ten best", hall.tables.auto.size() == 10 and hall.tables.auto[9].time == 309.0)
 	_check("tables are separate", hall.tables.stick.is_empty())
-	_check("slow race does not qualify", hall.rank_of(true, 400.0, 99999) == -1 and hall.rank_of(false, 400.0, 0) == 0)
-	_check("score breaks ties", hall.rank_of(true, 300.0, 5) == 0 and hall.rank_of(true, 301.0, 5) == 2)
+	_check("circuits too", hall.tables.harddrivin_auto.is_empty() and hall.tables.harddrivin_stick.is_empty())
+	_check("slow race does not qualify", hall.rank_of(Circuits.PWNED, true, 400.0, 99999) == -1 and hall.rank_of(Circuits.PWNED, false, 400.0, 0) == 0)
+	_check("score breaks ties", hall.rank_of(Circuits.PWNED, true, 300.0, 5) == 0 and hall.rank_of(Circuits.PWNED, true, 301.0, 5) == 2)
 
 	await _finish(true, 302.5)
 	_check("initials screen stands alone", main._menu_page == "" and main.hud.menu.is_empty() and not main.hud.show_dash and main.hud.title == "")
@@ -38,7 +40,7 @@ func _run() -> void:
 	c.analog_wheel = true
 	c.wheel_degrees = 170.0
 	c.throttle = 1.0
-	main.hall_screen.start_entry(true, main.race_time, main._shown_score(), 3)
+	main.hall_screen.start_entry(Circuits.PWNED, true, main.race_time, main._shown_score(), 3)
 	await _ticks(10)
 	_check("throttle held since the race does nothing", main.hall_screen.letters == "")
 	c.throttle = 0.0
@@ -82,6 +84,17 @@ func _run() -> void:
 
 	await _finish(true, 500.0)
 	_check("race out of the top ten goes to the end menu", main.state == Main.State.FINISHED and main._menu_page == "over")
+
+	main.settings.circuit = Circuits.HARD_DRIVIN
+	await _finish(true, 500.0)
+	_check("the other circuit has its own ranking", main.state == Main.State.NAME_ENTRY and main.hall_screen.rank == 0)
+	for i in 3:
+		await _gas()
+	_check("and its own table", hall.tables.harddrivin_auto.size() == 1 and hall.tables.auto.size() == 10 and hall.tables.stick.size() == 1)
+	_check("which is shown", main.state == Main.State.HALL and main.hall_screen.circuit == Circuits.HARD_DRIVIN)
+	c._pressed[&"right"] = true
+	await _ticks(4)
+	_check("right shows the first circuit again", main.hall_screen.circuit == Circuits.PWNED)
 
 	var reloaded := HallOfFame.new()
 	reloaded.path = TEST_PATH

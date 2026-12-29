@@ -50,8 +50,9 @@ var clutch := 0.0
 var handbrake := false
 ## Gear held in the H-pattern shifter, 0 when none is.
 var shifter_gear := 0
-## True once an H-pattern shifter was used, until a paddle is pressed. The lever
-## position then decides the gear, its middle being neutral.
+## The lever position decides the gear, its middle being neutral. True from the
+## first report of the wheel, as a lever left in neutral cannot be told from a
+## missing one. A paddle press turns it off, until the lever is used again.
 var has_shifter := false
 ## True when steering comes from a real wheel, which needs no smoothing.
 var analog_wheel := false
@@ -67,6 +68,7 @@ var pad_steer := 0.0
 
 var _wheel: RefCounted
 var _wheel_enabled := true
+var _wheel_seen := false
 var _raw_steer := 0.0
 var _held := {}
 var _previous := {}
@@ -96,7 +98,7 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		focused = false
-		set_force(0.0)
+		release_wheel()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		focused = true
 
@@ -150,6 +152,8 @@ func _physics_process(delta: float) -> void:
 
 	if wheel_connected:
 		wheel_connected = _wheel.poll()
+		if not wheel_connected:
+			has_shifter = false # Unplugged: do not stay stuck in neutral.
 	if wheel_connected and _wheel.has_report() and focused:
 		analog_wheel = true
 		_read_wheel(delta)
@@ -187,6 +191,24 @@ func set_force(force: float) -> void:
 		_wheel.set_force(clampf(force, -1.0, 1.0) * settings.force_feedback if focused else 0.0)
 
 
+## Adds a vibration to the force. Must be refreshed: it fades out by itself.
+func set_vibration(channel: int, frequency: float, amplitude: float) -> void:
+	if wheel_connected and focused:
+		_wheel.set_vibration(channel, frequency, amplitude * settings.force_feedback)
+
+
+## Force resisting each turn per second of wheel rotation. Must be refreshed too.
+func set_damping(amount: float) -> void:
+	if wheel_connected and focused:
+		_wheel.set_damping(amount * settings.force_feedback)
+
+
+## Drops the force, the vibrations and the damping.
+func release_wheel() -> void:
+	if wheel_connected:
+		_wheel.release()
+
+
 ## Lights the wheel's shift LEDs, 0 to 5.
 func set_leds(amount: int) -> void:
 	if wheel_connected:
@@ -220,6 +242,9 @@ func _read_wheel(delta: float) -> void:
 	for button in KEY_BUTTONS:
 		if _wheel.get_button(button):
 			_held[&"ignition"] = true
+	if not _wheel_seen:
+		_wheel_seen = true
+		has_shifter = true
 	for button: int in SHIFTER_GEARS:
 		if _wheel.get_button(button):
 			shifter_gear = SHIFTER_GEARS[button]

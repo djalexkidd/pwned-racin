@@ -153,7 +153,7 @@ func _draw_dash(top: float, height: float) -> void:
 	_plate(Rect2(5, 9, 142, 112))
 	_readout(Rect2(11, 15, 130, 31), "SCORE", str(score))
 	_readout(Rect2(11, 50, 130, 31), "LAP %d/%d TIME" % [mini(lap, laps), laps], format_time(lap_time))
-	_readout(Rect2(11, 85, 130, 31), "BEAT " + format_time(settings.best_lap), "TO CHALLENGE")
+	_readout(Rect2(11, 85, 130, 31), "BEAT " + format_time(settings.best_laps[settings.circuit]), "TO CHALLENGE")
 
 	# Small gauges.
 	var strain := clampf(rpm / Car.REDLINE, 0.0, 1.0)
