@@ -18,6 +18,8 @@ const VIEW_FOV := 62.0
 const AERIAL_TILT := deg_to_rad(48.0)
 const AERIAL_FOV := 48.0
 const SHADOW_DISTANCE := 160.0
+## Game loops per second while pictures are skipped: nothing else paces the loop then.
+const RETRO_LOOP_RATE := 120
 
 var settings := Settings.new()
 var controls := Controls.new()
@@ -65,6 +67,8 @@ var _menu_back := ""
 var _menu_index := 0
 var _orbit := 0.0
 var _steer_side := 0
+var _retro := false # Pictures are being skipped, see _pace_picture().
+var _picture_age := 0.0
 
 
 func _ready() -> void:
@@ -129,6 +133,7 @@ func load_circuit(id: String) -> void:
 	scenery = _circuits[id][1]
 	traffic = _circuits[id][2]
 	traffic.player = car
+	car.air_gravity = track.air_gravity
 	for node: Node in _circuits[id]:
 		_world.add_child(node)
 	autopilot = Autopilot.new(track, car, traffic)
@@ -153,6 +158,7 @@ func _set_rivals(present: bool) -> void:
 
 
 func _exit_tree() -> void:
+	_set_retro(false)
 	if not rivals.is_inside_tree():
 		rivals.free()
 	for id: String in _circuits:
@@ -571,9 +577,11 @@ func _update_race(delta: float) -> void:
 	track.follow(car.global_position, hint)
 	var here := track.locate(car.global_position, hint)
 	hint = here.index
+	# Jumps float where the circuit says so, falling off the road never does.
+	car.air_gravity = track.air_gravity if here.height > -track.fall_limit else 1.0
 	# Shortest signed step from the last known progress, across the line if needed.
 	var step := fposmod(here.s - track.wrap_distance(progress) + track.length * 0.5, track.length) - track.length * 0.5
-	var on_course: bool = absf(here.lateral) < track.half_widths[hint] + 7.0 and here.gap < 22.0
+	var on_course: bool = absf(here.lateral) < track.half_widths[hint] + 7.0 and here.gap < 22.0 and here.height > -track.fall_limit
 	if on_course and step > 0.0:
 		progress += step
 		score += step
@@ -670,6 +678,39 @@ func _process(delta: float) -> void:
 	_update_camera(delta)
 	_update_sound()
 	_update_hud()
+	_pace_picture(delta)
+
+
+## Imitates the frame rate of the old machines by keeping the last picture on screen. Only the
+## rendering is skipped: physics, controls, force feedback and sound keep their full rate.
+func _pace_picture(delta: float) -> void:
+	var rate := Settings.FRAME_RATES[settings.frame_rate]
+	var on_road := state not in [State.TITLE, State.TRANSMISSION, State.NAME_ENTRY, State.HALL]
+	_set_retro(rate > 0 and on_road and _menu_page == "")
+	if not _retro:
+		return
+	var period := 1.0 / rate
+	_picture_age += delta
+	var due := _picture_age >= period - 0.0001
+	if due:
+		_picture_age = maxf(fmod(_picture_age - period, period), 0.0)
+	_show_picture(due)
+
+
+func _set_retro(value: bool) -> void:
+	if value == _retro:
+		return
+	_retro = value
+	_picture_age = 0.0
+	_show_picture(true)
+	Engine.max_fps = RETRO_LOOP_RATE if value else 0
+
+
+## Without the render loop nothing reaches the screen, but Godot may still draw the view: stop that too.
+func _show_picture(value: bool) -> void:
+	RenderingServer.render_loop_enabled = value
+	RenderingServer.viewport_set_update_mode(get_viewport().get_viewport_rid(),
+		RenderingServer.VIEWPORT_UPDATE_WHEN_VISIBLE if value else RenderingServer.VIEWPORT_UPDATE_DISABLED)
 
 
 func _update_state(delta: float) -> void:
@@ -789,6 +830,7 @@ func _menu_items() -> Array[String]:
 				"< FORCE FEEDBACK: %d%% >" % roundi(settings.force_feedback * 100.0),
 				"< WHEEL ROTATION: %d° >" % settings.wheel_rotation,
 				"< VOLUME: %d%% >" % roundi(settings.volume * 100.0),
+				"< FRAME RATE: %s >" % Settings.FRAME_RATE_NAMES[settings.frame_rate],
 				"BACK",
 			]
 	return []
@@ -870,6 +912,8 @@ func _change_option(index: int, change: int) -> void:
 		4:
 			settings.volume = clampf(snappedf(settings.volume + change * 0.1, 0.1), 0.0, 1.0)
 			sfx.set_volume(settings.volume)
+		5:
+			settings.frame_rate = posmod(settings.frame_rate + change, Settings.FRAME_RATES.size())
 
 
 # ----------------------------------------------------------- view and sound

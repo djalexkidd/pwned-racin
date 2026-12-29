@@ -48,10 +48,13 @@ func _init(on_track: Track) -> void:
 func _ready() -> void:
 	_body.set_meta(&"surface", &"structure")
 	add_child(_body)
-	if track.id == Circuits.HARD_DRIVIN:
-		_hard_drivin()
-	else:
-		_pwned()
+	match track.id:
+		Circuits.HARD_DRIVIN:
+			_hard_drivin()
+		Circuits.LITTLE_RAMP:
+			_little_ramp()
+		_:
+			_pwned()
 	add_child(_mesh.build_instance())
 
 
@@ -104,6 +107,24 @@ func _hard_drivin() -> void:
 	track.use_route(0)
 	_trees()
 	_hills(1500.0, 1900.0, 0.0)
+
+
+## Fields and hills, as in the original, where nothing stands beside the road.
+func _little_ramp() -> void:
+	var t := track as LittleRampTrack
+	_woods = Rect2(-620, -620, 1240, 1240)
+	_tree_count = 260
+	_gate(0.0, "START / FINISH", Color("202024"))
+	_signs()
+	_board(t.ramp.x - 190.0, 1.0, "BIG JUMP\n%s" % LittleRampTrack.RAMP_ADVICE, RED, Color.WHITE)
+	_board(t.step.x - 60.0, 1.0, "JUMP UP\n%s" % LittleRampTrack.STEP_ADVICE, RED, Color.WHITE)
+	_house(_beside_road(Vector2(60, 455), 34.0))
+	_barn(_beside_road(Vector2(-200, 330), 34.0))
+	for i in 14:
+		var herd := Vector3(-80, 0, 380) if i < 8 else Vector3(330, 0, 100)
+		_cow(herd + Vector3(_rng.randf_range(-26, 26), 0, _rng.randf_range(-26, 26)))
+	_trees()
+	_hills(1150.0, 1500.0, 0.0)
 
 
 ## Frame of a building facing the nearest road, moved away from it if too close.
@@ -298,6 +319,7 @@ func _gate(s: float, text: String, color: Color) -> void:
 	_mesh.xform = frame
 	for x: float in [-reach, reach]:
 		_mesh.box(Vector3(x, 3.4, 0), Vector3(0.4, 6.8, 0.4), Color("e8e8e8"))
+		_stand(x, frame.origin.y, 0.4, Color("e8e8e8"))
 		_solid(frame, Vector3(x, 3.4, 0), Vector3(0.5, 6.8, 0.5))
 	_mesh.box(Vector3(0, 6.6, 0), Vector3(reach * 2.0 + 0.4, 1.5, 0.3), color)
 	_text(frame.translated_local(Vector3(0, 6.6, 0.17)), text, 1.15, Color("ffd820"))
@@ -368,11 +390,18 @@ func _curve_signs() -> void:
 			_mesh.tri(tip[0], tip[1], tip[2], Color.BLACK)
 
 
+## Carries a post beside a raised road down to the ground.
+func _stand(x: float, height: float, width: float, color: Color) -> void:
+	if height > 0.5:
+		_mesh.box(Vector3(x, -height * 0.5, 0), Vector3(width, height, width), color)
+
+
 ## Road sign on the right (side 1) or the left (-1).
 func _board(s: float, side: float, text: String, color: Color, ink: Color) -> void:
 	var frame := track.frame_at(s).translated_local(Vector3(side * (track.half_widths[track.index_at(s)] + 3.5), 0, 0))
 	_mesh.xform = frame
 	_mesh.box(Vector3(0, 1.2, 0), Vector3(0.16, 2.4, 0.16), GREY)
+	_stand(0.0, frame.origin.y, 0.16, GREY)
 	_mesh.box(Vector3(0, 3.1, 0), Vector3(3.8, 1.9, 0.1), color)
 	_text(frame.translated_local(Vector3(0, 3.1, 0.07)), text, 0.62, ink)
 

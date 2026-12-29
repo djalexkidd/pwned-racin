@@ -4,12 +4,18 @@ extends RefCounted
 
 const PWNED := "pwned"
 const HARD_DRIVIN := "harddrivin"
-const IDS: Array[String] = [PWNED, HARD_DRIVIN]
-const TITLES := { PWNED: "PWNED RACIN'", HARD_DRIVIN: "HARD DRIVIN'" }
+const LITTLE_RAMP := "littleramp"
+const IDS: Array[String] = [PWNED, HARD_DRIVIN, LITTLE_RAMP]
+const TITLES := { PWNED: "PWNED RACIN'", HARD_DRIVIN: "HARD DRIVIN'", LITTLE_RAMP: "LITTLE RAMP" }
 
 
 static func create(id: String) -> Track:
-	return HardDrivinTrack.new() if id == HARD_DRIVIN else Track.new()
+	match id:
+		HARD_DRIVIN:
+			return HardDrivinTrack.new()
+		LITTLE_RAMP:
+			return LittleRampTrack.new()
+	return Track.new()
 
 
 ## The circuit `change` places further in the list, wrapping around.

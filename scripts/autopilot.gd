@@ -15,6 +15,7 @@ var here := {}
 
 var _lateral := 2.75
 var _hint := 0
+var _pace := 45.0 # Top speed where the car is.
 
 
 func _init(on_track: Track, with_car: Car, among: Traffic) -> void:
@@ -38,6 +39,7 @@ func drive(delta: float) -> Dictionary:
 	var speed := maxf(car.speed, 0.0)
 	var in_loop: bool = here.s > track.loop_start - 25.0 and here.s < track.loop_end + 10.0
 
+	_pace = track.pace_at(here.s, top_speed)
 	var choice := _choose_lane(speed, in_loop)
 	var limit := choice.y
 	_lateral = move_toward(_lateral, choice.x, 4.5 * delta)
@@ -46,17 +48,16 @@ func drive(delta: float) -> Dictionary:
 	var d := 0.0
 	while d < 25.0 + speed * 2.2:
 		var s := track.wrap_distance(here.s + d)
-		var allowed := top_speed
+		var pace := track.pace_at(s, 0.0)
+		var allowed := pace if pace > 0.0 else top_speed
 		if s > track.loop_start - 20.0 and s < track.loop_end + 5.0:
 			allowed = 36.0
 		elif respect_jump and s > track.jump_start - 4.0 and s < track.jump_end:
 			allowed = track.jump_speed * jump_factor
 		elif s > track.bank_start and s < track.bank_end:
 			allowed = 32.0
-		else:
-			var bend := absf(track.curvature_at(s))
-			if bend > 0.002:
-				allowed = sqrt(9.8 * 1.05 * skill / bend)
+		elif pace == 0.0:
+			allowed = minf(top_speed, track.corner_speed(s, skill))
 		for zone in track.speed_zones:
 			if s > zone.x and s < zone.y:
 				allowed = minf(allowed, zone.z)
@@ -82,7 +83,7 @@ func drive(delta: float) -> Dictionary:
 ## Traffic: changes lanes when that is safe, otherwise follows.
 func _choose_lane(speed: float, in_loop: bool) -> Vector2:
 	var lane := 2.75
-	var limit := top_speed
+	var limit := _pace
 	if not in_loop:
 		var blocked := _nearest(1.0, speed, 4.0 + speed * 1.7)
 		if blocked.gap < INF:

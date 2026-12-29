@@ -1,7 +1,7 @@
 extends SceneTree
 ## Sends the car over the jump and through the loop at fixed speeds with the
 ## wheel held straight, and prints whether it survives.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/stunt_test.gd -- --no-wheel [--harddrivin]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/stunt_test.gd -- --no-wheel [--harddrivin | --littleramp]
 
 var main: Main
 var hands_off := { steer = 0.0, throttle = 0.0, brake = 0.0 }
@@ -12,6 +12,8 @@ func _initialize() -> void:
 	main.settings.persistent = false
 	var arcade := OS.get_cmdline_user_args().has("--harddrivin")
 	main.settings.circuit = Circuits.HARD_DRIVIN if arcade else Circuits.PWNED
+	if OS.get_cmdline_user_args().has("--littleramp"):
+		main.settings.circuit = Circuits.LITTLE_RAMP
 	root.add_child(main)
 	_run()
 
@@ -26,6 +28,10 @@ func _run() -> void:
 		vehicle.solid = false
 	if main.track.id == Circuits.HARD_DRIVIN:
 		await _hard_drivin()
+		quit()
+		return
+	if main.track.id == Circuits.LITTLE_RAMP:
+		await _little_ramp()
 		quit()
 		return
 	for kmh: float in [40, 50, 60, 70, 80, 100, 130, 160]:
@@ -50,6 +56,14 @@ func _hard_drivin() -> void:
 		await _attempt("loop", track.loop_start - 12.0, track.loop_end + 25.0, kmh, 0.0)
 	for kmh: float in [40, 60, 80, 100, 110, 120, 140]:
 		await _attempt("jump", track.jump_start - 12.0, track.jump_end + 60.0, kmh, 2.75)
+
+
+func _little_ramp() -> void:
+	var track := main.track as LittleRampTrack
+	for kmh: float in [130, 140, 150, 155, 160, 165, 170, 180, 190, 200, 220]:
+		await _attempt("ramp", track.ramp.x - 90.0, track.ramp.y + 160.0, kmh, 2.75)
+	for kmh: float in [150, 160, 170, 175, 180, 185, 190, 200, 220, 240]:
+		await _attempt("step", track.step.x - 60.0, track.step.y + 200.0, kmh, 2.75)
 
 
 func _attempt(label: String, from: float, to: float, kmh: float, lateral: float) -> void:

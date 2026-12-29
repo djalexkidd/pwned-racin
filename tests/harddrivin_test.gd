@@ -41,7 +41,7 @@ func _selection() -> void:
 	await _press(KEY_ESCAPE)
 	_check("leaving keeps the previous choice", main.settings.circuit == Circuits.PWNED and main.track.id == Circuits.PWNED)
 	await _press(KEY_ENTER)
-	await _press(KEY_UP)
+	await _press(KEY_DOWN)
 	var before := Time.get_ticks_msec()
 	await _press(KEY_ENTER)
 	print("race started in %d ms" % (Time.get_ticks_msec() - before))

@@ -33,6 +33,9 @@ some throttle: dumping it, or stopping in gear, stalls the engine. To restart, p
 down (or select neutral) and turn the ignition key. After a crash or a reset (back on the road) the engine is off with both gearboxes: turn the key. Reverse is one gear below neutral.
 Force feedback strength and wheel rotation are in the options menu.
 
+**FRAME RATE** (options menu) brings back the choppy picture of 1989: ARCADE 1989 (15 pictures per second)
+or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the wheel.
+
 ## Game modes
 
 - **TIME TRIAL**: three laps against the clock, among two-way traffic. Checkpoints give extra time.
@@ -45,6 +48,8 @@ Force feedback strength and wheel rotation are in the options menu.
 - **HARD DRIVIN'**: the arcade circuit at full scale (see `harddrivin_circuit.md`). At the top of the
   first hill, go straight on for the SPEED TRACK (4.5 km, fast, with traffic) or turn right for the
   STUNT TRACK (3.2 km: drop-off, open bridge, 38 m loop, jump, banked turn). Choose again on every lap.
+- **LITTLE RAMP** (3.4 km): the first circuit of *Stunt Car Racer* (1989) at full scale, on top of a wall without
+  rails: a 140 m jump, a step to jump up to, banked turns and a 62 m high hill. No traffic, even in TIME TRIAL.
 
 ## Hall of fame
 
@@ -57,12 +62,15 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
 - Jump: 45 mph (70 km/h) at most, or the landing wrecks the car.
 - Loop: at least 60 mph (95 km/h), keep the wheel straight. The detour is for traffic only.
 - Hard Drivin' open bridge: 40 to 55 mph (65 to 90 km/h). Slower falls short, faster lands too hard.
+- Little Ramp: 95 to 105 mph (150 to 170 km/h) for the big jump. For the second one, right after the banked turn,
+  110 mph (177 km/h) or more: stay flat out.
 
 ## Code
 
 - `scripts/main.gd` game flow, timing, cameras and menus. Time budget constants are at the top.
 - `scripts/track.gd` circuit generation: edit the corner list or constants to change the layout.
 - `scripts/harddrivin_track.gd`, `scripts/harddrivin_data.gd` the arcade circuit and its road joints.
+- `scripts/little_ramp_track.gd`, `scripts/little_ramp_data.gd` the Stunt Car Racer circuit and its road joints.
 - `scripts/car.gd` vehicle physics, crash rules and force feedback.
 - `scripts/transmission_screen.gd` transmission and circuit choice screen.
 - `scripts/hall_of_fame.gd` saved tables, `scripts/hall_screen.gd` initials entry and display.

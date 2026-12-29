@@ -82,6 +82,8 @@ var settings: Settings
 var driver_override := {}
 var engine_on := false
 var crash_enabled := true
+## Share of gravity left in the air, given by the circuit.
+var air_gravity := 1.0
 var paint := Color("d01818")
 ## Velocity before the current physics step, for the contacts it produces.
 var tick_velocity := Vector3.ZERO
@@ -275,6 +277,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		drive = _idle_rev(throttle, delta)
 	_update_wheels(drive, brake, handbrake, delta)
+	gravity_scale = air_gravity if grounded_wheels == 0 else 1.0
 
 	var v := linear_velocity
 	apply_central_force(-v * v.length() * DRAG - v.limit_length(1.0) * ROLLING)

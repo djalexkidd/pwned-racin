@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the autopilot around and saves screenshots of the landmarks, then
 ## crashes on purpose to capture the instant replay.
-## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --race]
+## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --littleramp | --race]
 
 var main: Main
 var out := "user://"
@@ -16,6 +16,8 @@ func _initialize() -> void:
 	main.settings.persistent = false
 	var arcade := OS.get_cmdline_user_args().has("--harddrivin")
 	main.settings.circuit = Circuits.HARD_DRIVIN if arcade else Circuits.PWNED
+	if OS.get_cmdline_user_args().has("--littleramp"):
+		main.settings.circuit = Circuits.LITTLE_RAMP
 	root.add_child(main)
 	_run()
 
@@ -29,6 +31,8 @@ func _run() -> void:
 		_crash()
 	elif main.track.id == Circuits.HARD_DRIVIN:
 		_hard_drivin()
+	elif main.track.id == Circuits.LITTLE_RAMP:
+		_little_ramp()
 	else:
 		_tour()
 
@@ -103,6 +107,52 @@ func _hard_drivin() -> void:
 		main.car.linear_velocity = -main.car.global_basis.z * 21.0
 		await _wait(0.65)
 		_shot(stop[2])
+	print("tour done")
+	quit()
+
+
+## As above, then a crash on the far side of the ramp.
+func _little_ramp() -> void:
+	main.choose_transmission()
+	await _wait(0.5)
+	_shot("transmission")
+	main.autopilot_race = true
+	main.start_race()
+	await _wait(1.5)
+	_shot("countdown")
+	var t := main.track as LittleRampTrack
+	var stops := [
+		[600.0, "driver_bank", false], [760.0, "chase_bank", true], [t.ramp.x - 212.0, "driver_ramp", false],
+		[t.ramp.x + 25.0, "chase_flight", true], [t.ramp.x + 45.0, "driver_flight", false],
+		[t.step.x - 80.0, "driver_step", false], [t.step.x + 15.0, "chase_step", true],
+		[t.step.y + 250.0, "driver_hill", false], [3080.0, "chase_descent", true],
+	]
+	for stop: Array in stops:
+		main.settings.chase_camera = stop[2]
+		main._set_state(Main.State.RACING)
+		main.car.engine_on = true
+		main.hud.title = "" # Of the countdown, cut short.
+		var from: float = stop[0] - 60.0
+		main._place_car(from)
+		main.progress = from
+		main.time_left = 60.0
+		main.car.linear_velocity = -main.car.global_basis.z * t.pace_at(from, 45.0)
+		while main.progress < stop[0] and main.state == Main.State.RACING:
+			await process_frame
+		_shot(stop[1])
+	main._set_state(Main.State.RACING)
+	main._place_car(t.ramp.x - 60.0)
+	main.progress = t.ramp.x - 60.0
+	main.autopilot_race = false
+	main.car.driver_override = { steer = 0.0, throttle = 0.6, brake = 0.0 }
+	main.car.linear_velocity = -main.car.global_basis.z * 30.0
+	while main.state != Main.State.REPLAY:
+		await process_frame
+	await _wait(3.0)
+	_shot("replay")
+	await main.replay.impact
+	await _wait(0.6)
+	_shot("replay_fire")
 	print("tour done")
 	quit()
 

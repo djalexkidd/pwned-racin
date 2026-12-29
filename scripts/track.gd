@@ -3,7 +3,7 @@ extends Node3D
 ## A circuit. This class is also the original one: a closed figure-eight with a
 ## bridge, a trapezoid jump, a banked turn and a loop. The centreline is generated
 ## as a list of frames, from which the road mesh, its collision and the traffic
-## lanes are all derived. HardDrivinTrack replaces the centreline.
+## lanes are all derived. HardDrivinTrack and LittleRampTrack replace the centreline.
 
 const GROUND_Y := -0.06
 const ROAD_HALF_WIDTH := 5.5
@@ -63,6 +63,12 @@ var traffic_count := 14
 ## Speed at which the autopilot takes the jump, and what the sign before it says.
 var jump_speed := 13.0
 var jump_advice := "JUMP\nSLOW 35"
+## Share of gravity left while no wheel touches the ground, for the circuits made of long jumps.
+var air_gravity := 1.0
+## How far below the road a car still counts as being on it.
+var fall_limit := INF
+## Side walls under the road.
+var wall_color := CONCRETE
 
 ## Centreline samples. Index 0 is the start/finish line.
 var positions := PackedVector3Array()
@@ -96,6 +102,8 @@ var extensions: Array[float] = []
 var respawn_zones: Array[Vector2] = []
 ## Other speed limits for the autopilot, as (from, to, m/s).
 var speed_zones: Array[Vector3] = []
+## Where the computer has to hold a given speed, neither less nor more, as (from, to, m/s).
+var pace_zones: Array[Vector3] = []
 
 ## Road centreline used by traffic: follows the track but detours around the loop.
 var traffic_frames: Array[Transform3D] = []
@@ -186,6 +194,21 @@ func curvature_at(s: float) -> float:
 	var b := -frame_at(s + 6.0).basis.z
 	# Seen from above, so that slopes do not count as turns.
 	return Vector2(a.x, a.z).angle_to(Vector2(b.x, b.z)) / 12.0
+
+
+## Speed at which the computer takes the road at a distance, INF when it is straight.
+## `skill` scales the grip it dares to use.
+func corner_speed(s: float, skill: float) -> float:
+	var bend := absf(curvature_at(s))
+	return sqrt(9.8 * 1.05 * skill / bend) if bend > 0.002 else INF
+
+
+## Speed imposed by `pace_zones` at a distance, or `otherwise`.
+func pace_at(s: float, otherwise: float) -> float:
+	for zone in pace_zones:
+		if s > zone.x and s < zone.y:
+			return zone.z
+	return otherwise
 
 
 ## Horizontal distance from a point to any road, including the traffic detour.
@@ -357,6 +380,45 @@ func _sample_line(out: PackedVector2Array, from: Vector2, to: Vector2) -> float:
 	return distance
 
 
+## Moving average around the lap, run twice. Samples in `fixed` stay as they are
+## and are never averaged across.
+func _smooth(values: PackedFloat32Array, reach: int, fixed: PackedInt32Array) -> PackedFloat32Array:
+	var size := values.size()
+	for run in 2:
+		var out := PackedFloat32Array()
+		out.resize(size)
+		for i in size:
+			var width := reach
+			for at in fixed:
+				width = mini(width, absi(i - at))
+			var total := 0.0
+			for k in range(i - width, i + width + 1):
+				total += values[posmod(k, size)]
+			out[i] = total / (width * 2 + 1)
+		values = out
+	return values
+
+
+func _add_frame(at: Vector3, tangent: Vector3, up: Vector3, half: float) -> void:
+	positions.append(at)
+	tangents.append(tangent)
+	ups.append(up)
+	rights.append(tangent.cross(up))
+	half_widths.append(half)
+
+
+## Distance along the lap of the sample closest to a point, seen from above.
+func _distance_of(point: Vector2) -> float:
+	var best := INF
+	var found := 0
+	for i in count:
+		var d := Vector2(positions[i].x, positions[i].z).distance_squared_to(point)
+		if d < best:
+			best = d
+			found = i
+	return distances[found]
+
+
 func _bridge_height(ds: float) -> float:
 	return BRIDGE_HEIGHT * (1.0 - smoothstep(BRIDGE_DECK, BRIDGE_DECK + BRIDGE_RAMP, absf(ds)))
 
@@ -509,9 +571,9 @@ func _skirt(mesh: MeshBuilder, a: Vector3, b: Vector3, right_side: bool) -> void
 	var ga := Vector3(a.x, GROUND_Y, a.z)
 	var gb := Vector3(b.x, GROUND_Y, b.z)
 	if right_side:
-		_solid_quad(mesh, a, ga, gb, b, CONCRETE)
+		_solid_quad(mesh, a, ga, gb, b, wall_color)
 	else:
-		_solid_quad(mesh, ga, a, b, gb, CONCRETE)
+		_solid_quad(mesh, ga, a, b, gb, wall_color)
 
 
 func _rail(mesh: MeshBuilder, a: Vector3, b: Vector3, i: int, j: int) -> void:

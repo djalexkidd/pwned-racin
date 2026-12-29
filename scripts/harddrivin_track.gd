@@ -199,25 +199,6 @@ func _sample(samples: Array[PackedFloat32Array], joints: Array[float]) -> void:
 			samples[channel].append(lerpf(joints[joint * stride + channel], joints[(joint + 1) * stride + channel], t))
 
 
-## Moving average around the lap, run twice. Samples in `fixed` stay as they are
-## and are never averaged across.
-func _smooth(values: PackedFloat32Array, reach: int, fixed: PackedInt32Array) -> PackedFloat32Array:
-	var size := values.size()
-	for run in 2:
-		var out := PackedFloat32Array()
-		out.resize(size)
-		for i in size:
-			var width := reach
-			for at in fixed:
-				width = mini(width, absi(i - at))
-			var total := 0.0
-			for k in range(i - width, i + width + 1):
-				total += values[posmod(k, size)]
-			out[i] = total / (width * 2 + 1)
-		values = out
-	return values
-
-
 ## Turns the smoothed samples into frames, with the loop inserted after `before_loop`.
 func _lift(samples: Array[PackedFloat32Array], loop: Dictionary, before_loop: int) -> void:
 	positions = PackedVector3Array()
@@ -257,14 +238,6 @@ func _lift(samples: Array[PackedFloat32Array], loop: Dictionary, before_loop: in
 		loop_end = distances[before_loop + loop.points.size() - 1]
 
 
-func _add_frame(at: Vector3, tangent: Vector3, up: Vector3, half: float) -> void:
-	positions.append(at)
-	tangents.append(tangent)
-	ups.append(up)
-	rights.append(tangent.cross(up))
-	half_widths.append(half)
-
-
 func _set_landmarks(which: Route) -> void:
 	start_distance = _distance_of(START)
 	fork = _distance_of(FORK)
@@ -296,17 +269,6 @@ func _set_landmarks(which: Route) -> void:
 		Vector3(dropoff_start - 5.0, dropoff_end - 15.0, 14.0),
 		Vector3(bridge_start, bridge_center + 45.0, 22.0),
 	]
-
-
-func _distance_of(point: Vector2) -> float:
-	var best := INF
-	var found := 0
-	for i in count:
-		var d := Vector2(positions[i].x, positions[i].z).distance_squared_to(point)
-		if d < best:
-			best = d
-			found = i
-	return distances[found]
 
 
 ## Only the speed track has traffic: nothing on rails could cross the open bridge.

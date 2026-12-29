@@ -41,6 +41,11 @@ func _run() -> void:
 	var chase := main.settings.chase_camera
 	await _press(KEY_RIGHT)
 	_check("view toggles", main.settings.chase_camera != chase)
+	await _press(KEY_UP)
+	await _press(KEY_UP)
+	await _press(KEY_RIGHT)
+	_check("frame rate changes", main.settings.frame_rate == 1)
+	_check("menus stay smooth", await _pictures(60) == 60)
 	await _press(KEY_BACKSPACE)
 	_check("back to title menu", main._menu_page == "main")
 	await _press(KEY_ENTER)
@@ -71,6 +76,12 @@ func _run() -> void:
 	await _press(KEY_RIGHT)
 	await _press(KEY_ENTER)
 	_check("race starts with stick", main.state == Main.State.COUNTDOWN and not main.settings.automatic and main.car.gear == 0)
+	await process_frame
+	var shown := await _pictures(120) # Two seconds with --fixed-fps 60.
+	_check("arcade frame rate (%d pictures in 2 s)" % shown, absi(shown - 30) <= 1)
+	main.settings.frame_rate = 0
+	await process_frame
+	_check("modern frame rate", await _pictures(60) == 60)
 	main.go_to_title()
 	await _press(KEY_ENTER)
 	await _press(KEY_LEFT)
@@ -159,3 +170,12 @@ func _press(key: Key) -> void:
 func _check(label: String, ok: bool) -> void:
 	print("%s %s" % ["ok  " if ok else "FAIL", label])
 	failures += 0 if ok else 1
+
+
+## Number of loops, out of `loops`, that draw a picture.
+func _pictures(loops: int) -> int:
+	var count := 0
+	for i in loops:
+		await process_frame
+		count += int(RenderingServer.render_loop_enabled)
+	return count

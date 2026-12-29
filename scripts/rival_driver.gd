@@ -36,7 +36,7 @@ func _choose_lane(speed: float, _in_loop: bool) -> Vector2:
 			left = FORK_MARGIN
 		else:
 			right = -FORK_MARGIN
-	var limit := top_speed
+	var limit := _pace
 	var threats: Array[Vector2] = [] # Lateral position and cost of each car in the way.
 	var inverse := car.global_transform.affine_inverse()
 	for other in rivals.cars:

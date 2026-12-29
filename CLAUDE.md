@@ -36,13 +36,14 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `clutch_test` | N/D lever in automatic. Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
 | `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
-| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--seed=N`, `--skip-race`, `--race-only` |
+| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--seed=N`, `--skip-race`, `--race-only` |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
 | `harddrivin_test` | Circuit selection; dimensions, continuous road, fork, respawn of the Hard Drivin' circuit |
-| `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin` for that circuit |
-| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes |
+| `little_ramp_test` | Little Ramp: dimensions, continuous road, both jumps from the respawn points, gravity, falling off |
+| `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin` or `--littleramp` for those circuits |
+| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp` |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
-| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--race`). Needs a display |
+| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--race`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
 
 - Always pass `--no-wheel` in automated runs, otherwise the game grabs and moves the real wheel.
@@ -76,6 +77,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `controls.gd` | Merges wheel, gamepad and keyboard; `take(action)` for presses, `is_held(action)` |
 | `circuits.gd` | List of the circuits and their names, `create(id)` |
 | `harddrivin_track.gd`, `harddrivin_data.gd` | The arcade circuit (extends `Track`) and its road joints |
+| `little_ramp_track.gd`, `little_ramp_data.gd` | The Stunt Car Racer circuit (extends `Track`) and its road joints |
 | `track.gd` | Base class and original circuit: generates the road, its collision, the traffic path, `locate()`, respawn points |
 | `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
 | `rivals.gd`, `rival_driver.gd` | The seven opponents of the RACE mode: grid, ranking, recovery; their autopilot |
@@ -114,6 +116,19 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - Traffic only runs on the speed route: rails cannot cross the open bridge.
 - The smoothing (`HEIGHT_REACH`) decides whether the drop-off and the bridge are survivable: run
   `stunt_test -- --harddrivin` after touching it.
+
+### Little Ramp circuit
+
+- `LittleRampData` holds the joints decoded from the Amiga disk of Stunt Car Racer, checked against the data of the
+  open source remake (`stuntcarremake`). 30 units = 1 m, 120 for heights. The game does not need the disk.
+- The geometry is the original's; the only liberty is `AIR_GRAVITY`: `Car.air_gravity` applies while no wheel touches
+  the ground. `Main` restores full gravity below the road (`fall_limit`), so that falling off wrecks the car.
+- Over the two gaps the centreline is a straight line from edge to edge, flagged `NO_ROAD`: `locate()`, the progress and
+  the autopilot follow the flight. `_pit` builds the road at the bottom.
+- `pace_zones` make the computer hold the right speed before a jump, whatever its own top speed.
+- Respawn zones start far enough before each gap to reach its speed from a standstill: `little_ramp_test` checks it.
+  Run it, `stunt_test -- --littleramp` and `rival_test -- --littleramp` after touching the gravity or the paces.
+- No traffic, as rails cannot cross the gaps: `traffic_count` is 0 and `traffic_frames` empty.
 
 ### Original track
 
@@ -197,6 +212,15 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   Above `SKILL_MAX` they slide off the road. About two wrecks per race on Hard Drivin' is normal.
 - Between racing cars only the closing speed counts (`CAR_IMPACT_LIMIT`): rubbing is allowed.
 - Cars are on collision layer 2, like traffic: suspension rays (mask 1) must not land on another car.
+
+### Retro frame rate
+
+- `settings.frame_rate` picks a rate in `Settings.FRAME_RATES` (estimates, no documented figure). `Main._pace_picture`
+  toggles `RenderingServer.render_loop_enabled`, so the last picture stays on screen while the game loop goes on.
+  Godot still draws offscreen then, hence the viewport update mode. `frame_post_draw` and `get_frames_drawn()` count
+  those loops too: to measure the real rate, count the `wl_surface` commits with `WAYLAND_DEBUG=1`.
+- Never do this with `Engine.max_fps`: physics, controls and force feedback would run in bursts. It is only set
+  to `RETRO_LOOP_RATE` because skipped pictures no longer wait for vsync. Menus are always smooth.
 
 ### Game rules
 
