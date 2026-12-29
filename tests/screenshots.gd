@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the autopilot around and saves screenshots of the landmarks, then
 ## crashes on purpose to capture the instant replay.
-## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --littleramp | --race]
+## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --littleramp | --steppingstones | --autocross | --superstunt | --race]
 
 var main: Main
 var out := "user://"
@@ -18,6 +18,12 @@ func _initialize() -> void:
 	main.settings.circuit = Circuits.HARD_DRIVIN if arcade else Circuits.PWNED
 	if OS.get_cmdline_user_args().has("--littleramp"):
 		main.settings.circuit = Circuits.LITTLE_RAMP
+	if OS.get_cmdline_user_args().has("--steppingstones"):
+		main.settings.circuit = Circuits.STEPPING_STONES
+	if OS.get_cmdline_user_args().has("--autocross"):
+		main.settings.circuit = Circuits.AUTOCROSS
+	if OS.get_cmdline_user_args().has("--superstunt"):
+		main.settings.circuit = Circuits.SUPER_STUNT
 	root.add_child(main)
 	_run()
 
@@ -33,6 +39,12 @@ func _run() -> void:
 		_hard_drivin()
 	elif main.track.id == Circuits.LITTLE_RAMP:
 		_little_ramp()
+	elif main.track.id == Circuits.STEPPING_STONES:
+		_stepping_stones()
+	elif main.track.id == Circuits.AUTOCROSS:
+		_autocross()
+	elif main.track.id == Circuits.SUPER_STUNT:
+		_super_stunt()
 	else:
 		_tour()
 
@@ -121,25 +133,12 @@ func _little_ramp() -> void:
 	await _wait(1.5)
 	_shot("countdown")
 	var t := main.track as LittleRampTrack
-	var stops := [
+	await _visit([
 		[600.0, "driver_bank", false], [760.0, "chase_bank", true], [t.ramp.x - 212.0, "driver_ramp", false],
 		[t.ramp.x + 25.0, "chase_flight", true], [t.ramp.x + 45.0, "driver_flight", false],
 		[t.step.x - 80.0, "driver_step", false], [t.step.x + 15.0, "chase_step", true],
 		[t.step.y + 250.0, "driver_hill", false], [3080.0, "chase_descent", true],
-	]
-	for stop: Array in stops:
-		main.settings.chase_camera = stop[2]
-		main._set_state(Main.State.RACING)
-		main.car.engine_on = true
-		main.hud.title = "" # Of the countdown, cut short.
-		var from: float = stop[0] - 60.0
-		main._place_car(from)
-		main.progress = from
-		main.time_left = 60.0
-		main.car.linear_velocity = -main.car.global_basis.z * t.pace_at(from, 45.0)
-		while main.progress < stop[0] and main.state == Main.State.RACING:
-			await process_frame
-		_shot(stop[1])
+	])
 	main._set_state(Main.State.RACING)
 	main._place_car(t.ramp.x - 60.0)
 	main.progress = t.ramp.x - 60.0
@@ -155,6 +154,82 @@ func _little_ramp() -> void:
 	_shot("replay_fire")
 	print("tour done")
 	quit()
+
+
+func _stepping_stones() -> void:
+	main.choose_transmission()
+	await _wait(0.5)
+	_shot("transmission")
+	main.autopilot_race = true
+	main.start_race()
+	await _wait(1.5)
+	_shot("countdown")
+	var t := main.track as SteppingStonesTrack
+	await _visit([
+		[t.gaps[0].x - 40.0, "driver_hop", false], [t.gaps[1].x - 260.0, "driver_climb", false],
+		[t.gaps[1].x + 5.0, "chase_summit", true], [t.gaps[2].x - 130.0, "driver_stones", false],
+		[t.gaps[3].x + 20.0, "chase_stones", true], [t._at_piece(25), "chase_bank", true],
+		[t._at_piece(29), "driver_hill", false], [t._at_piece(32), "driver_top", false],
+	])
+	print("tour done")
+	quit()
+
+
+func _autocross() -> void:
+	main.choose_transmission()
+	await _wait(0.5)
+	_shot("transmission")
+	main.autopilot_race = true
+	main.start_race()
+	await _wait(1.5)
+	_shot("countdown")
+	await _visit([
+		[220.0, "driver_turn", false], [330.0, "chase_turn", true], [500.0, "driver_chicane", false],
+		[main.track.checkpoints[0] - 30.0, "driver_checkpoint", false], [720.0, "chase_last", true],
+	])
+	print("tour done")
+	quit()
+
+
+func _super_stunt() -> void:
+	main.choose_transmission()
+	await _wait(0.5)
+	_shot("transmission")
+	main.autopilot_race = true
+	main.start_race()
+	await _wait(1.5)
+	_shot("countdown")
+	var t := main.track as SuperStuntTrack
+	await _visit([
+		[530.0, "chase_bank", true], [850.0, "driver_mountain", false], [t.checkpoints[0] - 40.0, "driver_top", false],
+		[1450.0, "chase_descent", true], [t.gap.x - 60.0, "driver_jump", false], [t.gap.x + 12.0, "chase_jump", true],
+		[t.gap.y + 380.0, "chase_wall", true], [t.loop_start - 60.0, "driver_loop", false],
+		[t.loop_start + 40.0, "chase_loop", true], [t.split.x + 10.0, "driver_split", false],
+		[t.corkscrew.x - 60.0, "driver_corkscrew", false], [t.corkscrew.x + 70.0, "chase_corkscrew", true],
+		[t.corkscrew.x + 120.0, "driver_corkscrew_top", false], [t.launch.x - 70.0, "driver_launch", false],
+		[t.launch_top + 20.0, "driver_launch_top", false], [t.tube.x - 45.0, "driver_tunnel", false],
+		[t.wreck - 30.0, "driver_wreck", false], [t.tube.y + 60.0, "chase_exit", true],
+	])
+	print("tour done")
+	quit()
+
+
+## Pictures taken along the way, as [distance, name, seen from behind].
+func _visit(stops: Array) -> void:
+	var t := main.track
+	for stop: Array in stops:
+		main.settings.chase_camera = stop[2]
+		main._set_state(Main.State.RACING)
+		main.car.engine_on = true
+		main.hud.title = "" # Of the countdown, cut short.
+		var from: float = stop[0] - 60.0
+		main._place_car(from)
+		main.progress = from
+		main.time_left = 60.0
+		main.car.linear_velocity = -main.car.global_basis.z * minf(t.pace_at(from, 45.0), t.corner_speed(t.wrap_distance(from + 30.0), 0.85))
+		while main.progress < stop[0] and main.state == Main.State.RACING:
+			await process_frame
+		_shot(stop[1])
 
 
 ## The race against the rivals, from the grid to the result.

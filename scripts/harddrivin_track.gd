@@ -144,7 +144,7 @@ func _build_lap(which: Route) -> void:
 	var loop := {}
 	var before_loop := -1
 	if which == Route.SPEED:
-		_sample(samples, finish + HardDrivinData.SPEED + finish)
+		_sample_joints(samples, finish + HardDrivinData.SPEED + finish, HardDrivinData.STRIDE)
 	else:
 		var before := finish + HardDrivinData.STUNT_BEFORE_LOOP
 		var lip := (HardDrivinData.BRIDGE_LIP + 1) * HardDrivinData.STRIDE
@@ -155,18 +155,18 @@ func _build_lap(which: Route) -> void:
 		var ramps := ((LOOP_RAMP_OUT - LOOP_RAMP_IN).dot(heading) - loop.forward as float) * 0.5
 		var entry := LOOP_RAMP_IN + heading * ramps
 		var exit: Vector2 = entry + heading * loop.forward + side * HD_LOOP_SHIFT
-		_sample(samples, before.slice(0, far))
+		_sample_joints(samples, before.slice(0, far), HardDrivinData.STRIDE)
 		_stunt_gap.x = samples[0].size()
-		_sample(samples, before.slice(lip, far + HardDrivinData.STRIDE))
+		_sample_joints(samples, before.slice(lip, far + HardDrivinData.STRIDE), HardDrivinData.STRIDE)
 		_stunt_gap.y = samples[0].size()
 		var narrow: Array[float] = [entry.x, 0.0, entry.y, HD_LOOP_HALF_WIDTH, 0.0]
-		_sample(samples, before.slice(far) + narrow)
+		_sample_joints(samples, before.slice(far) + narrow, HardDrivinData.STRIDE)
 		before_loop = samples[0].size()
 		for channel in samples.size():
 			samples[channel].append(narrow[channel])
 		narrow[0] = exit.x
 		narrow[2] = exit.y
-		_sample(samples, narrow + HardDrivinData.STUNT_AFTER_LOOP + finish)
+		_sample_joints(samples, narrow + HardDrivinData.STUNT_AFTER_LOOP + finish, HardDrivinData.STRIDE)
 
 	var fixed := PackedInt32Array()
 	if before_loop >= 0:
@@ -178,25 +178,6 @@ func _build_lap(which: Route) -> void:
 		fixed.append_array([_stunt_gap.x, _stunt_gap.y])
 	samples[1] = _smooth(samples[1], HEIGHT_REACH, fixed)
 	_lift(samples, loop, before_loop)
-
-
-## Adds a polyline of joints, sampled about every PLAN_STEP, without its last point.
-func _sample(samples: Array[PackedFloat32Array], joints: Array[float]) -> void:
-	var stride := HardDrivinData.STRIDE
-	var total := 0.0
-	var ends := PackedFloat32Array([0.0])
-	for at in range(stride, joints.size(), stride):
-		total += Vector2(joints[at] - joints[at - stride], joints[at + 2] - joints[at + 2 - stride]).length()
-		ends.append(total)
-	var steps := maxi(roundi(total / PLAN_STEP), 1)
-	var joint := 0
-	for k in steps:
-		var travelled := total * k / steps
-		while ends[joint + 1] < travelled:
-			joint += 1
-		var t := (travelled - ends[joint]) / (ends[joint + 1] - ends[joint])
-		for channel in stride:
-			samples[channel].append(lerpf(joints[joint * stride + channel], joints[(joint + 1) * stride + channel], t))
 
 
 ## Turns the smoothed samples into frames, with the loop inserted after `before_loop`.

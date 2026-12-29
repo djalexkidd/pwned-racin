@@ -51,7 +51,7 @@ func drive(delta: float) -> Dictionary:
 		var pace := track.pace_at(s, 0.0)
 		var allowed := pace if pace > 0.0 else top_speed
 		if s > track.loop_start - 20.0 and s < track.loop_end + 5.0:
-			allowed = 36.0
+			allowed = pace if pace > 0.0 else track.loop_speed
 		elif respect_jump and s > track.jump_start - 4.0 and s < track.jump_end:
 			allowed = track.jump_speed * jump_factor
 		elif s > track.bank_start and s < track.bank_end:
@@ -66,10 +66,9 @@ func drive(delta: float) -> Dictionary:
 
 	# Pure pursuit steering.
 	var reach := clampf(5.0 + speed * 0.42, 6.0, 26.0)
-	if in_loop:
+	if in_loop or track.is_twisted(here.s):
 		reach = 7.0
-	var target := track.frame_at(here.s + reach)
-	var local := car.global_transform.affine_inverse() * (target.origin + target.basis.x * _lateral)
+	var local := car.global_transform.affine_inverse() * track.lane_point(here.s + reach, _lateral)
 	var angle := atan2(2.0 * local.x * 2.55, local.x * local.x + local.z * local.z)
 	var lock := deg_to_rad(lerpf(32.0, 15.0, sqrt(clampf(speed / 50.0, 0.0, 1.0))))
 	return {
@@ -95,6 +94,9 @@ func _choose_lane(speed: float, in_loop: bool) -> Vector2:
 		lane = 0.0
 	if here.s > track.loop_start - 100.0 and here.s < track.loop_end:
 		lane = 0.0
+	var imposed := track.lane_at(here.s)
+	if imposed >= 0.0:
+		lane = imposed
 	return Vector2(lane, limit)
 
 

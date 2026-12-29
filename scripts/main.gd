@@ -20,6 +20,10 @@ const AERIAL_FOV := 48.0
 const SHADOW_DISTANCE := 160.0
 ## Game loops per second while pictures are skipped: nothing else paces the loop then.
 const RETRO_LOOP_RATE := 120
+## Entered on TIME TRIAL in the main menu, the last press selecting it: a race without time limit.
+const KONAMI_CODE: Array[StringName] = [
+	&"up", &"up", &"down", &"down", &"left", &"right", &"left", &"right", &"back", &"accept",
+]
 
 var settings := Settings.new()
 var controls := Controls.new()
@@ -45,6 +49,8 @@ var paused := false
 ## Lets the computer drive a real race, for automated tests.
 var autopilot_race := false
 var time_left := 0.0
+## Until the return to the title screen, thanks to KONAMI_CODE.
+var infinite_time := false
 var race_time := 0.0
 var lap_time := 0.0
 var lap := 1
@@ -65,6 +71,7 @@ var _last_second := 0
 var _menu_page := "" # "", "main", "pause", "options", "over"
 var _menu_back := ""
 var _menu_index := 0
+var _menu_presses: Array[StringName] = [] # The last ones, to recognise KONAMI_CODE.
 var _orbit := 0.0
 var _steer_side := 0
 var _retro := false # Pictures are being skipped, see _pace_picture().
@@ -133,7 +140,7 @@ func load_circuit(id: String) -> void:
 	scenery = _circuits[id][1]
 	traffic = _circuits[id][2]
 	traffic.player = car
-	car.air_gravity = track.air_gravity
+	track.set_flight(car, 0.0)
 	for node: Node in _circuits[id]:
 		_world.add_child(node)
 	autopilot = Autopilot.new(track, car, traffic)
@@ -200,6 +207,7 @@ func go_to_title() -> void:
 	autopilot.skill = 0.75
 	autopilot.restart(track.length - 60.0)
 	sfx.silence_car()
+	infinite_time = false
 	hud.show_time = false
 	hud.show_dash = false
 	hud.title = "PWNED RACIN'"
@@ -208,8 +216,8 @@ func go_to_title() -> void:
 
 
 ## Asks for AUTO or STICK and for the circuit. The ignition key starts the race.
-func choose_transmission() -> void:
-	sfx.play_credit()
+func choose_transmission(cheating := false) -> void:
+	sfx.play_credit(cheating)
 	_close_menu()
 	_set_paused(false)
 	_set_rivals(false)
@@ -334,7 +342,7 @@ func _update_place() -> void:
 
 func _place_car(s: float) -> void:
 	hint = track.index_at(s)
-	car.place(track.frame_at(s), LANE)
+	car.place(track.place_frame(s, LANE), LANE)
 	traffic.clear_around(car.global_position)
 	autopilot.restart(s)
 	_trail.clear()
@@ -449,7 +457,7 @@ func _show_result() -> void:
 
 
 func _show_record() -> void:
-	var bonus := time_left * 100.0
+	var bonus := 0.0 if infinite_time else time_left * 100.0
 	score += bonus
 	var best: float = settings.best_races[track.id]
 	var record := best <= 0.0 or race_time < best
@@ -570,7 +578,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_race(delta: float) -> void:
-	if mode == Mode.TIME_TRIAL:
+	if _has_clock():
 		time_left -= delta
 	race_time += delta
 	lap_time += delta
@@ -578,7 +586,11 @@ func _update_race(delta: float) -> void:
 	var here := track.locate(car.global_position, hint)
 	hint = here.index
 	# Jumps float where the circuit says so, falling off the road never does.
-	car.air_gravity = track.air_gravity if here.height > -track.fall_limit else 1.0
+	var fallen: bool = here.height < -track.fall_limit
+	track.set_flight(car, here.s)
+	if fallen:
+		car.air_gravity = 1.0
+		car.air_steadiness = 0.0
 	# Shortest signed step from the last known progress, across the line if needed.
 	var step := fposmod(here.s - track.wrap_distance(progress) + track.length * 0.5, track.length) - track.length * 0.5
 	var on_course: bool = absf(here.lateral) < track.half_widths[hint] + 7.0 and here.gap < 22.0 and here.height > -track.fall_limit
@@ -599,8 +611,12 @@ func _update_race(delta: float) -> void:
 		if absf(bend) > 0.008 and not (here.s + ahead > track.loop_start and here.s + ahead < track.loop_end):
 			hud.next_turn = signf(bend)
 			break
-	if mode == Mode.TIME_TRIAL:
+	if _has_clock():
 		_check_clock()
+
+
+func _has_clock() -> bool:
+	return mode == Mode.TIME_TRIAL and not infinite_time
 
 
 func _check_clock() -> void:
@@ -634,7 +650,7 @@ func _check_gates() -> void:
 			_finish_race()
 			return
 		_extend_time(track.checkpoints.size())
-		if mode == Mode.TIME_TRIAL:
+		if _has_clock():
 			text += "   +%d SECONDS" % track.extensions[-1]
 		hud.notify(text, Hud.YELLOW, 3.0)
 		sfx.play("lap")
@@ -642,7 +658,7 @@ func _check_gates() -> void:
 
 func _extend_time(index: int) -> void:
 	score += 500.0
-	if mode == Mode.TIME_TRIAL:
+	if _has_clock():
 		time_left += track.extensions[index]
 		hud.notify("CHECKPOINT   +%d SECONDS" % track.extensions[index], Hud.YELLOW)
 	else:
@@ -804,6 +820,7 @@ func _set_paused(value: bool) -> void:
 func _open_menu(page: String) -> void:
 	_menu_page = page
 	_menu_index = 0
+	_menu_presses.clear()
 	hud.menu_title = { "pause": "PAUSED", "options": "OPTIONS" }.get(page, "")
 	controls.flush()
 
@@ -851,7 +868,14 @@ func _menu_input() -> void:
 		sfx.play("tick")
 	var change := int(controls.take(&"right")) - int(controls.take(&"left"))
 	var accept := controls.take(&"accept")
-	var back := controls.take(&"back") or controls.take(&"pause")
+	var circle := controls.take(&"back")
+	var back := circle or controls.take(&"pause")
+	_note_press(&"up", move < 0)
+	_note_press(&"down", move > 0)
+	_note_press(&"left", change < 0)
+	_note_press(&"right", change > 0)
+	_note_press(&"back", circle)
+	_note_press(&"accept", accept)
 	if _menu_page == "options":
 		if accept and _menu_index < items.size() - 1:
 			change = 1
@@ -870,11 +894,18 @@ func _menu_input() -> void:
 		_activate(items[_menu_index])
 
 
+func _note_press(action: StringName, pressed: bool) -> void:
+	if pressed:
+		_menu_presses.append(action)
+		_menu_presses = _menu_presses.slice(-KONAMI_CODE.size())
+
+
 func _activate(item: String) -> void:
 	match item:
 		"TIME TRIAL", "RACE":
 			mode = Mode.RACE if item == "RACE" else Mode.TIME_TRIAL
-			choose_transmission()
+			infinite_time = item == "TIME TRIAL" and _menu_presses == KONAMI_CODE
+			choose_transmission(infinite_time)
 		"RACE AGAIN":
 			choose_transmission()
 		"HALL OF FAME":
@@ -996,6 +1027,7 @@ func _update_hud() -> void:
 		hud.gear = transmission.lever_gear if transmission.stick else int(transmission.lit_slot() != TransmissionScreen.NEUTRAL_SLOT)
 		hud.rpm = 0.0
 	hud.time_left = time_left
+	hud.infinite_time = infinite_time
 	hud.score = _shown_score()
 	hud.lap = lap
 	hud.lap_time = lap_time

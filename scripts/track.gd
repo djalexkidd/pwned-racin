@@ -3,7 +3,8 @@ extends Node3D
 ## A circuit. This class is also the original one: a closed figure-eight with a
 ## bridge, a trapezoid jump, a banked turn and a loop. The centreline is generated
 ## as a list of frames, from which the road mesh, its collision and the traffic
-## lanes are all derived. HardDrivinTrack and LittleRampTrack replace the centreline.
+## lanes are all derived. HardDrivinTrack, StuntCarTrack, AutocrossTrack and SuperStuntTrack replace
+## the centreline.
 
 const GROUND_Y := -0.06
 const ROAD_HALF_WIDTH := 5.5
@@ -63,8 +64,13 @@ var traffic_count := 14
 ## Speed at which the autopilot takes the jump, and what the sign before it says.
 var jump_speed := 13.0
 var jump_advice := "JUMP\nSLOW 35"
+## Speed at which the autopilot enters the loop, and what the sign before it says.
+var loop_speed := 36.0
+var loop_advice := "LOOP\n70 MPH +"
 ## Share of gravity left while no wheel touches the ground, for the circuits made of long jumps.
 var air_gravity := 1.0
+## How quickly a flying car lines up with its path, in radians per second. 0 leaves it alone.
+var air_steadiness := 0.0
 ## How far below the road a car still counts as being on it.
 var fall_limit := INF
 ## Side walls under the road.
@@ -104,6 +110,10 @@ var respawn_zones: Array[Vector2] = []
 var speed_zones: Array[Vector3] = []
 ## Where the computer has to hold a given speed, neither less nor more, as (from, to, m/s).
 var pace_zones: Array[Vector3] = []
+## Where the computer keeps to a line, as (from, to, metres from the centre). It may pick either side.
+var lane_zones: Array[Vector3] = []
+## Where the autopilot must steer by the road just ahead, as in the loop.
+var twisted_zones: Array[Vector2] = []
 
 ## Road centreline used by traffic: follows the track but detours around the loop.
 var traffic_frames: Array[Transform3D] = []
@@ -209,6 +219,47 @@ func pace_at(s: float, otherwise: float) -> float:
 		if s > zone.x and s < zone.y:
 			return zone.z
 	return otherwise
+
+
+## Same for a road leaning into its turns, which carries most of the load. `grip` is the share used.
+func _banked_speed(s: float, grip: float) -> float:
+	var bend := curvature_at(s)
+	if absf(bend) < 0.002:
+		return INF
+	var lean := clampf(-rights[index_at(s)].y * signf(bend), 0.0, 0.75)
+	lean /= sqrt(1.0 - lean * lean)
+	return sqrt(9.8 * (grip + lean) / (1.0 - grip * lean) / absf(bend))
+
+
+## Distance from the centre the computer must keep at a distance, or -1 when it is free.
+func lane_at(s: float) -> float:
+	for zone in lane_zones:
+		if s > zone.x and s < zone.y:
+			return zone.z
+	return -1.0
+
+
+func is_twisted(s: float) -> bool:
+	return twisted_zones.any(func(zone: Vector2) -> bool: return s > zone.x and s < zone.y)
+
+
+## Point of the road surface at a distance, `lateral` metres right of the centre.
+func lane_point(s: float, lateral: float) -> Vector3:
+	var frame := frame_at(s)
+	return frame.origin + frame.basis.x * lateral
+
+
+## Where to put a car down, `lateral` metres from the centre.
+func place_frame(s: float, _lateral: float) -> Transform3D:
+	return frame_at(s)
+
+
+## Sets how a car at a distance behaves once in the air.
+func set_flight(car: Car, _s: float) -> void:
+	car.air_gravity = air_gravity
+	car.air_steadiness = air_steadiness
+	car.flight_up = Vector3.UP
+	car.road_pull = Vector3.ZERO
 
 
 ## Horizontal distance from a point to any road, including the traffic detour.
@@ -380,6 +431,25 @@ func _sample_line(out: PackedVector2Array, from: Vector2, to: Vector2) -> float:
 	return distance
 
 
+## Adds a polyline of joints, sampled about every PLAN_STEP, without its last point. A joint is
+## `stride` numbers, x and z being the first and the third; `samples` has one array for each.
+func _sample_joints(samples: Array[PackedFloat32Array], joints: Array[float], stride: int) -> void:
+	var total := 0.0
+	var ends := PackedFloat32Array([0.0])
+	for at in range(stride, joints.size(), stride):
+		total += Vector2(joints[at] - joints[at - stride], joints[at + 2] - joints[at + 2 - stride]).length()
+		ends.append(total)
+	var steps := maxi(roundi(total / PLAN_STEP), 1)
+	var joint := 0
+	for k in steps:
+		var travelled := total * k / steps
+		while ends[joint + 1] < travelled:
+			joint += 1
+		var t := (travelled - ends[joint]) / (ends[joint + 1] - ends[joint])
+		for channel in stride:
+			samples[channel].append(lerpf(joints[joint * stride + channel], joints[(joint + 1) * stride + channel], t))
+
+
 ## Moving average around the lap, run twice. Samples in `fixed` stay as they are
 ## and are never averaged across.
 func _smooth(values: PackedFloat32Array, reach: int, fixed: PackedInt32Array) -> PackedFloat32Array:
@@ -535,8 +605,9 @@ func _road_segment(mesh: MeshBuilder, i: int, j: int, sink := Vector2.ZERO, shou
 	var da := Vector3.DOWN * shoulder_sink.x
 	var db := Vector3.DOWN * shoulder_sink.y
 	_road_quad(mesh, a - edge_i, a + edge_i, b + edge_j, b - edge_j, asphalt)
-	_road_quad(mesh, a - out_i + da, a - edge_i + da, b - edge_j + db, b - out_j + db, SHOULDER_COLOR)
-	_road_quad(mesh, a + edge_i + da, a + out_i + da, b + out_j + db, b + edge_j + db, SHOULDER_COLOR)
+	var shoulder := _shoulder_color(i)
+	_road_quad(mesh, a - out_i + da, a - edge_i + da, b - edge_j + db, b - out_j + db, shoulder)
+	_road_quad(mesh, a + edge_i + da, a + out_i + da, b + out_j + db, b + edge_j + db, shoulder)
 	if fmod(s, 12.0) < 4.0 and sink == Vector2.ZERO:
 		var lift_i := ups[i] * 0.02
 		var lift_j := ups[j] * 0.02
@@ -547,7 +618,7 @@ func _road_segment(mesh: MeshBuilder, i: int, j: int, sink := Vector2.ZERO, shou
 	if in_loop or on_bridge:
 		# A slab with visible thickness.
 		var depth := 0.35 if in_loop else 0.8
-		var color := LOOP_BACK if in_loop else CONCRETE_DARK
+		var color := _slab_color(i) if in_loop else CONCRETE_DARK
 		var down_i := ups[i] * -depth
 		var down_j := ups[j] * -depth
 		_solid_quad(mesh, a + out_i + down_i, a - out_i + down_i, b - out_j + down_j, b + out_j + down_j, color)
@@ -564,16 +635,29 @@ func _road_segment(mesh: MeshBuilder, i: int, j: int, sink := Vector2.ZERO, shou
 		_rail(mesh, a + out_i, b + out_j, i, j)
 
 
+func _shoulder_color(_i: int) -> Color:
+	return SHOULDER_COLOR
+
+
+## Back of the loop.
+func _slab_color(_i: int) -> Color:
+	return LOOP_BACK
+
+
 ## Side wall from an elevated road edge down to the ground.
 func _skirt(mesh: MeshBuilder, a: Vector3, b: Vector3, right_side: bool) -> void:
 	if a.y < 0.1 and b.y < 0.1:
 		return
-	var ga := Vector3(a.x, GROUND_Y, a.z)
-	var gb := Vector3(b.x, GROUND_Y, b.z)
+	var ga := Vector3(a.x, _ground_under(a), a.z)
+	var gb := Vector3(b.x, _ground_under(b), b.z)
 	if right_side:
 		_solid_quad(mesh, a, ga, gb, b, wall_color)
 	else:
 		_solid_quad(mesh, ga, a, b, gb, wall_color)
+
+
+func _ground_under(_edge: Vector3) -> float:
+	return GROUND_Y
 
 
 func _rail(mesh: MeshBuilder, a: Vector3, b: Vector3, i: int, j: int) -> void:

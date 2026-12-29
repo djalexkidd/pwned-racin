@@ -120,7 +120,7 @@ func line_up(circuit: String) -> void:
 		rival.driver.jump_factor = JUMP_FACTOR
 		rival.driver.line = grid_lateral(i) * randf_range(0.4, 1.0)
 		rival.car.engine_on = false
-		rival.car.air_gravity = _tracks[0].air_gravity
+		_tracks[0].set_flight(rival.car, 0.0)
 		rival.car.driver_override = { steer = 0.0, throttle = 0.0, brake = 1.0 }
 		_put(rival, grid_distance(rival.driver.track, i), grid_lateral(i))
 
@@ -215,6 +215,7 @@ func _drive(rival: Rival, delta: float) -> void:
 	rival.car.driver_override = driver.drive(delta)
 	var track := driver.track
 	var here := driver.here
+	track.set_flight(rival.car, here.s)
 	var step := fposmod(here.s - track.wrap_distance(rival.progress) + track.length * 0.5, track.length) - track.length * 0.5
 	if step > 0.0 and here.gap < 22.0 and here.height > -track.fall_limit and absf(here.lateral) < track.half_widths[here.index] + 7.0:
 		rival.progress += step
@@ -249,7 +250,7 @@ func _put(rival: Rival, s: float, lateral: float) -> void:
 	rival.lost = 0.0
 	rival.driver.restart(s, lateral)
 	rival.driver.here = { index = rival.driver.track.index_at(s), s = s, lateral = lateral, height = 0.0, gap = 0.0 }
-	rival.car.place(rival.driver.track.frame_at(s), lateral)
+	rival.car.place(rival.driver.track.place_frame(s, lateral), lateral)
 
 
 # ------------------------------------------------------------------- ghosts

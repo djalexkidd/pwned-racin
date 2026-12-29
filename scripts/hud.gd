@@ -30,6 +30,7 @@ var rpm := 0.0
 var gear := 1
 var automatic := true
 var time_left := 0.0
+var infinite_time := false
 var show_time := false
 var place := 0 # Rank in the race against rivals, 0 in time trial.
 var field_size := 0
@@ -90,7 +91,7 @@ func _draw() -> void:
 		_draw_dash(view.size.y, dash_height)
 	if show_time:
 		var color := YELLOW if time_left > 10.0 or fmod(time_left, 0.5) > 0.2 else RED
-		_centered(format_countdown(time_left), view.end.y - 14.0, 46, color)
+		_centered("∞" if infinite_time else format_countdown(time_left), view.end.y - 14.0, 46, color)
 	if place > 0 and show_place:
 		_centered("%s / %d" % [ordinal(place), field_size], view.end.y - 14.0, 46, YELLOW)
 	if headline != "":

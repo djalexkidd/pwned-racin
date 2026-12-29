@@ -16,6 +16,8 @@ const FORK_EXIT := 80.0
 const FORK_MARGIN := 1.2
 const FOLLOW_GAP := 6.5
 const BRAKING := 7.0
+## Room on each side of a line imposed by the circuit.
+const LANE_ROOM := 0.8
 ## An obstacle matters this many seconds before reaching it.
 const FORESIGHT := 4.0
 
@@ -36,6 +38,11 @@ func _choose_lane(speed: float, _in_loop: bool) -> Vector2:
 			left = FORK_MARGIN
 		else:
 			right = -FORK_MARGIN
+	var imposed := track.lane_at(here.s)
+	if imposed >= 0.0:
+		var middle := imposed if line >= 0.0 else -imposed
+		left = middle - LANE_ROOM
+		right = middle + LANE_ROOM
 	var limit := _pace
 	var threats: Array[Vector2] = [] # Lateral position and cost of each car in the way.
 	var inverse := car.global_transform.affine_inverse()

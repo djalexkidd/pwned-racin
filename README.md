@@ -39,6 +39,8 @@ or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the whee
 ## Game modes
 
 - **TIME TRIAL**: three laps against the clock, among two-way traffic. Checkpoints give extra time.
+  Too hard? With TIME TRIAL selected in the main menu: up, up, down, down, left, right, left, right, Circle, Cross
+  (Backspace, Enter on the keyboard) for unlimited time, until you return to the title screen.
 - **RACE**: three laps against seven rivals, no clock and no traffic. You start last: finish first. Light contact is fine,
   hard hits wreck both cars. Rivals keep racing while you restart after a crash.
 
@@ -48,8 +50,14 @@ or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the whee
 - **HARD DRIVIN'**: the arcade circuit at full scale (see `harddrivin_circuit.md`). At the top of the
   first hill, go straight on for the SPEED TRACK (4.5 km, fast, with traffic) or turn right for the
   STUNT TRACK (3.2 km: drop-off, open bridge, 38 m loop, jump, banked turn). Choose again on every lap.
+- **AUTOCROSS TRACK** (0.9 km): from *Race Drivin'* (1990), at full scale: short, flat and twisty. Turn in at the red
+  cones, clip the inside at the white ones, accelerate at the blue ones. No traffic.
+- **SUPER STUNT TRACK** (6.1 km): also from *Race Drivin'*: a mountain road, a jump through a loop, the loop itself, open at the
+  top, a double corkscrew, a 94 m high launch hill and a tunnel with a wreck in the middle. No traffic.
 - **LITTLE RAMP** (3.4 km): the first circuit of *Stunt Car Racer* (1989) at full scale, on top of a wall without
   rails: a 140 m jump, a step to jump up to, banked turns and a 62 m high hill. No traffic, even in TIME TRIAL.
+- **STEPPING STONES** (3.9 km): the second circuit of *Stunt Car Racer*, up to 98 m above the ground: a jump, a climb with
+  a pit at its top, then four 68 m gaps in a row. No traffic either.
 
 ## Hall of fame
 
@@ -62,15 +70,20 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
 - Jump: 45 mph (70 km/h) at most, or the landing wrecks the car.
 - Loop: at least 60 mph (95 km/h), keep the wheel straight. The detour is for traffic only.
 - Hard Drivin' open bridge: 40 to 55 mph (65 to 90 km/h). Slower falls short, faster lands too hard.
+- Super Stunt: 80 to 87 mph (130 to 140 km/h) for the jump, at least 70 mph (110 km/h) for the split loop, at least 45 mph (70 km/h) for
+  the corkscrews, 65 to 105 mph (100 to 170 km/h) at the foot of the launch hill. In the tunnel, climb the wall to pass the wreck.
 - Little Ramp: 95 to 105 mph (150 to 170 km/h) for the big jump. For the second one, right after the banked turn,
   110 mph (177 km/h) or more: stay flat out.
+- Stepping Stones: 90 to 105 mph (145 to 170 km/h) at the top of the climb, then hold 100 to 115 mph (160 to 185 km/h)
+  over the four gaps, without lifting between them.
 
 ## Code
 
 - `scripts/main.gd` game flow, timing, cameras and menus. Time budget constants are at the top.
 - `scripts/track.gd` circuit generation: edit the corner list or constants to change the layout.
 - `scripts/harddrivin_track.gd`, `scripts/harddrivin_data.gd` the arcade circuit and its road joints.
-- `scripts/little_ramp_track.gd`, `scripts/little_ramp_data.gd` the Stunt Car Racer circuit and its road joints.
+- `scripts/autocross_*.gd`, `scripts/super_stunt_*.gd` the circuits of Race Drivin' and their road joints.
+- `scripts/stunt_car_track.gd` base of the Stunt Car Racer circuits; `little_ramp_*.gd` and `stepping_stones_*.gd` each of them and its road joints.
 - `scripts/car.gd` vehicle physics, crash rules and force feedback.
 - `scripts/transmission_screen.gd` transmission and circuit choice screen.
 - `scripts/hall_of_fame.gd` saved tables, `scripts/hall_screen.gd` initials entry and display.

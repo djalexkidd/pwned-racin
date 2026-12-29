@@ -99,7 +99,7 @@ func _draw() -> void:
 func _circuit() -> void:
 	var x := (AUTO_X + STICK_X) * 0.5
 	draw_set_transform(_origin, 0.0, Vector2(_ratio, _ratio))
-	draw_rect(Rect2(x - 88, 136, 176, 28), Color.WHITE, false, 1.2)
+	draw_rect(Rect2(x - 104, 136, 208, 28), Color.WHITE, false, 1.2)
 	for side: float in [-1.0, 1.0]: # Up and down arrows.
 		var tip := Vector2(x, 150 + side * 25)
 		draw_colored_polygon([tip, tip + Vector2(-8, -side * 7), tip + Vector2(8, -side * 7)], YELLOW)

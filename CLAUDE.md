@@ -36,14 +36,17 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `clutch_test` | N/D lever in automatic. Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
 | `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
-| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--seed=N`, `--skip-race`, `--race-only` |
+| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--seed=N`, `--skip-race`, `--race-only` |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
 | `harddrivin_test` | Circuit selection; dimensions, continuous road, fork, respawn of the Hard Drivin' circuit |
 | `little_ramp_test` | Little Ramp: dimensions, continuous road, both jumps from the respawn points, gravity, falling off |
-| `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin` or `--littleramp` for those circuits |
-| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp` |
+| `stepping_stones_test` | The same checks on Stepping Stones |
+| `autocross_test` | Autocross: dimensions, order of the checkpoints, continuous and clear road, respawn points |
+| `super_stunt_test` | The same checks on Super Stunt, then each stunt driven from its respawn point |
+| `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin`, `--littleramp`, `--steppingstones`, `--superstunt` for those circuits |
+| `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
-| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--race`). Needs a display |
+| `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--race`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
 
 - Always pass `--no-wheel` in automated runs, otherwise the game grabs and moves the real wheel.
@@ -77,7 +80,9 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `controls.gd` | Merges wheel, gamepad and keyboard; `take(action)` for presses, `is_held(action)` |
 | `circuits.gd` | List of the circuits and their names, `create(id)` |
 | `harddrivin_track.gd`, `harddrivin_data.gd` | The arcade circuit (extends `Track`) and its road joints |
-| `little_ramp_track.gd`, `little_ramp_data.gd` | The Stunt Car Racer circuit (extends `Track`) and its road joints |
+| `autocross_*.gd`, `super_stunt_*.gd` | The two circuits of Race Drivin' (extend `Track`): `_track` and `_data` |
+| `stunt_car_track.gd` | Base of the Stunt Car Racer circuits (extends `Track`): road, gaps, walls |
+| `little_ramp_*.gd`, `stepping_stones_*.gd` | Each of these circuits: `_track` (gaps, paces, zones, signs) and `_data` (road joints) |
 | `track.gd` | Base class and original circuit: generates the road, its collision, the traffic path, `locate()`, respawn points |
 | `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
 | `rivals.gd`, `rival_driver.gd` | The seven opponents of the RACE mode: grid, ranking, recovery; their autopilot |
@@ -117,17 +122,39 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - The smoothing (`HEIGHT_REACH`) decides whether the drop-off and the bridge are survivable: run
   `stunt_test -- --harddrivin` after touching it.
 
-### Little Ramp circuit
+### Race Drivin' circuits
 
-- `LittleRampData` holds the joints decoded from the Amiga disk of Stunt Car Racer, checked against the data of the
+- `AutocrossData` and `SuperStuntData` hold the joints decoded from the segment tables of the arcade ROM (set `racedriv`, DSK board
+  ROMs 4030 / 4031: 49 segments at 0xc078, 725 at 0x101c4, 64 bytes each). 40 units = 1 foot, so 131.2336 = 1 m;
+  x = (Y - cy) / 131.2336, z = (cx - X) / 131.2336, centre (21000, 2900) and (-46000, -30800). The game does not need the ROM.
+- As in the arcade, START stands after FINISH: `s = 0` is the finish line and the first lap is shorter. No traffic: no stunt has a detour.
+- Autocross is flat; cones are only visual, bales and barriers are solid and kept off the road.
+- Super Stunt: `SuperStuntTrack` generates the split loop and the corkscrews at the size of the original, the rest comes from the joints.
+  The mountain outlines are approximate; `super_stunt_test` checks that nothing of it crosses the road.
+- `set_flight(car, s)`, called by `Main` and `Rivals` on every tick, holds the car on the stunts: gravity that carries it over the opening
+  of the loop at any speed, `flight_up` (upside down there), `road_pull` on the launch hill and in the corkscrew. They are liberties:
+  with plain physics the car leaves the 60° slopes and the corkscrew needs a lot of steering.
+- A twisted quad is a 16 cm bump in its middle, on which the car scrapes: hence the strips of `_twisted_quad` in the corkscrew.
+- The floor of the tunnel is round: use `lane_point()` and `place_frame()`, not `frame_at()`, for anything off the centre.
+  Embankments stop at the surface of the mountain (`_ground_under`), otherwise they would cross the tunnel.
+- `lane_zones` make the computer pass beside the wreck, `twisted_zones` make it steer by the road just ahead,
+  `speed_zones` slow it down where a turn ends on a descent.
+- Run `super_stunt_test`, `stunt_test -- --superstunt` and `rival_test -- --superstunt` after touching any of this.
+
+### Stunt Car Racer circuits
+
+- `LittleRampData` and `SteppingStonesData` hold the joints decoded from the Amiga disk of Stunt Car Racer, checked against the data of the
   open source remake (`stuntcarremake`). 30 units = 1 m, 120 for heights. The game does not need the disk.
 - The geometry is the original's; the only liberty is `AIR_GRAVITY`: `Car.air_gravity` applies while no wheel touches
   the ground. `Main` restores full gravity below the road (`fall_limit`), so that falling off wrecks the car.
-- Over the two gaps the centreline is a straight line from edge to edge, flagged `NO_ROAD`: `locate()`, the progress and
+- Stepping Stones has less gravity and `air_steadiness`, which lines a flying car up with its path: without it the car dives and
+  its nose hits the next stone. All four stones must be cleared at one speed: check the whole range with `stunt_test`.
+- Over the gaps the centreline is a straight line from edge to edge, flagged `NO_ROAD`: `locate()`, the progress and
   the autopilot follow the flight. `_pit` builds the road at the bottom.
 - `pace_zones` make the computer hold the right speed before a jump, whatever its own top speed.
-- Respawn zones start far enough before each gap to reach its speed from a standstill: `little_ramp_test` checks it.
-  Run it, `stunt_test -- --littleramp` and `rival_test -- --littleramp` after touching the gravity or the paces.
+- Respawn zones start far enough before each gap to reach its speed from a standstill: `little_ramp_test` and
+  `stepping_stones_test` check it.
+  Run it, `stunt_test -- --littleramp` and `rival_test -- --littleramp` (or `--steppingstones`) after touching the gravity or the paces.
 - No traffic, as rails cannot cross the gaps: `traffic_count` is 0 and `traffic_frames` empty.
 
 ### Original track
@@ -225,6 +252,9 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 ### Game rules
 
 - TIME TRIAL: start with `track.start_time` seconds, plus `track.extensions` at the checkpoints and the finish line.
+- `KONAMI_CODE` on TIME TRIAL sets `infinite_time` until the title screen: no clock and no time bonus (`credit.ogg` then plays as
+  `Sfx.CREDIT_TUNE`), but records and hall of
+  fame still count, as they rank the race time.
 - Hall of fame (TIME TRIAL only): ten entries per table, one table for AUTO and one for STICK on each circuit. Finished races only,
   ranked by time, score breaking ties. After the initials the tables are shown, then the main menu.
 - `credit.ogg` plays on TIME TRIAL, RACE and RACE AGAIN. The transmission (steering) and the

@@ -84,6 +84,12 @@ var engine_on := false
 var crash_enabled := true
 ## Share of gravity left in the air, given by the circuit.
 var air_gravity := 1.0
+## Given by the circuit too, see Track.
+var air_steadiness := 0.0
+## Where the roof points in a steady flight: not at the sky at the top of the split loop.
+var flight_up := Vector3.UP
+## Extra acceleration given by the circuit to hold the car on a stunt, on the ground as in the air.
+var road_pull := Vector3.ZERO
 var paint := Color("d01818")
 ## Velocity before the current physics step, for the contacts it produces.
 var tick_velocity := Vector3.ZERO
@@ -278,13 +284,33 @@ func _physics_process(delta: float) -> void:
 		drive = _idle_rev(throttle, delta)
 	_update_wheels(drive, brake, handbrake, delta)
 	gravity_scale = air_gravity if grounded_wheels == 0 else 1.0
+	if grounded_wheels == 0 and air_steadiness > 0.0 and not has_crashed:
+		_steady_flight()
 
 	var v := linear_velocity
 	apply_central_force(-v * v.length() * DRAG - v.limit_length(1.0) * ROLLING)
+	if not has_crashed:
+		apply_central_force(road_pull * mass)
 	if grounded_wheels > 0:
 		apply_central_force(-basis.y * minf(speed * speed, 3000.0) * 1.1)
 	wheel_spin = fposmod(wheel_spin + speed / WHEEL_RADIUS * delta, TAU)
 	_update_force_feedback(delta)
+
+
+## Keeps the nose on the flight path and the wheels down, like an arrow. Yaw is left alone.
+func _steady_flight() -> void:
+	if linear_velocity.length() < 10.0:
+		return
+	var inverse := global_basis.inverse()
+	var path := inverse * linear_velocity.normalized()
+	var up := inverse * flight_up
+	var spin := inverse * angular_velocity
+	var pitch := atan2(path.y, -path.z)
+	var roll := -atan2(up.x, up.y)
+	var stiffness := air_steadiness * air_steadiness
+	apply_torque(global_basis * Vector3(
+			(pitch * stiffness - spin.x * 2.0 * air_steadiness) * inertia.x, 0.0,
+			(roll * stiffness - spin.z * 2.0 * air_steadiness) * inertia.z))
 
 
 func _update_steering(input: float) -> void:

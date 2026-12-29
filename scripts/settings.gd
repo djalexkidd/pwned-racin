@@ -22,8 +22,14 @@ var chase_camera := false
 ## Index in FRAME_RATES.
 var frame_rate := 0
 ## Records of each circuit. A best race of 0 means none yet.
-var best_laps := { Circuits.PWNED: 90.0, Circuits.HARD_DRIVIN: 110.0, Circuits.LITTLE_RAMP: 95.0 }
-var best_races := { Circuits.PWNED: 0.0, Circuits.HARD_DRIVIN: 0.0, Circuits.LITTLE_RAMP: 0.0 }
+var best_laps := {
+	Circuits.PWNED: 90.0, Circuits.HARD_DRIVIN: 110.0, Circuits.AUTOCROSS: 45.0, Circuits.SUPER_STUNT: 175.0,
+	Circuits.LITTLE_RAMP: 95.0, Circuits.STEPPING_STONES: 105.0,
+}
+var best_races := {
+	Circuits.PWNED: 0.0, Circuits.HARD_DRIVIN: 0.0, Circuits.AUTOCROSS: 0.0, Circuits.SUPER_STUNT: 0.0,
+	Circuits.LITTLE_RAMP: 0.0, Circuits.STEPPING_STONES: 0.0,
+}
 var persistent := true
 
 

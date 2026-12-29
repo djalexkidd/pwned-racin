@@ -7,9 +7,6 @@ extends RefCounted
 ## its left and right edges; these are the joints of all the pieces, from the finish line.
 ## Each joint is x, height of the left edge, height of the right edge, z.
 
-const STRIDE := 4
-## Width of the road seen from above, edge to edge.
-const WIDTH := 12.8
 ## Joints on both sides of the two gaps: the edge the car leaves from, the one it lands on.
 const RAMP := Vector2i(162, 178)
 const STEP := Vector2i(274, 280)

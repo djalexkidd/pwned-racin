@@ -30,6 +30,26 @@ const HD_LEFT_CURVES: Array[Vector3] = [
 	Vector3(-803, 0, -83.3), Vector3(-171.5, 0, 363.4), Vector3(-496.5, 0, 9), Vector3(-591.4, 0, 476.2),
 ]
 
+# Objects of the AUTOCROSS TRACK: x, z and heading in degrees.
+const AX_BALES: Array[Vector3] = [
+	Vector3(111.1, -155, 11.9), Vector3(80.2, -50, 15.3), Vector3(73.3, -55, 10.7), Vector3(70.6, 120, 9.1),
+	Vector3(61.4, 125, 4), Vector3(59, -55, 2.4), Vector3(-77.8, 0, 129.5), Vector3(-77.9, 0, 125.3), Vector3(-78, 0, 121.5),
+]
+const AX_BARRIERS: Array[Vector3] = [
+	Vector3(77.9, -150, 13.4), Vector3(66, -148, 7), Vector3(-77.6, -90, 137.5), Vector3(54.7, -150, 0),
+	Vector3(-78.5, -90, 113.7), Vector3(-4.7, 120, -126.2), Vector3(-19.4, 65, -137.5), Vector3(-12.3, 125, -115.8),
+]
+## Where to turn in (red), to clip the inside (white) and to accelerate (blue).
+const AX_CONES := {
+	Color("d82818"): [Vector2(5.3, -143.9), Vector2(-114.1, 105.2)],
+	Color("f4f4f4"): [Vector2(100.7, -3), Vector2(-13.3, 105.2), Vector2(-65, 152.5), Vector2(-73.6, -152.4)],
+	Color("2858d8"): [Vector2(92.2, -57.6), Vector2(-114.1, -111.3)],
+}
+
+# Objects of the SUPER STUNT TRACK.
+const SS_COWS: Array[Vector2] = [Vector2(-40, 116.6), Vector2(-8, 127.9), Vector2(-15.6, 120.6)]
+const SS_HIGH_COWS: Array[Vector2] = [Vector2(403.6, -301.8), Vector2(398.7, -306.9)]
+
 var track: Track
 var _mesh := MeshBuilder.new()
 var _body := StaticBody3D.new()
@@ -51,8 +71,12 @@ func _ready() -> void:
 	match track.id:
 		Circuits.HARD_DRIVIN:
 			_hard_drivin()
-		Circuits.LITTLE_RAMP:
-			_little_ramp()
+		Circuits.LITTLE_RAMP, Circuits.STEPPING_STONES:
+			_stunt_car()
+		Circuits.AUTOCROSS:
+			_autocross()
+		Circuits.SUPER_STUNT:
+			_super_stunt()
 		_:
 			_pwned()
 	add_child(_mesh.build_instance())
@@ -109,15 +133,110 @@ func _hard_drivin() -> void:
 	_hills(1500.0, 1900.0, 0.0)
 
 
+func _autocross() -> void:
+	_woods = Rect2(-330, -350, 660, 700)
+	_tree_count = 130
+	_gate(0.0, "FINISH", Color("202024"))
+	_gate(track.start_distance, "START", Color("202024"))
+	_gate(track.checkpoints[0], "CHECKPOINT", BLUE)
+	_house(_beside_road(Vector2(-126.9, 18.6), 24.0))
+	_store(_beside_road(Vector2(-88.5, -59.1), 20.0))
+	for at in AX_BALES:
+		_bales(_off_road(Vector2(at.x, at.z), 9.5, at.y))
+	for at in AX_BARRIERS:
+		_barrier(_off_road(Vector2(at.x, at.z), 10.5, at.y))
+	for color: Color in AX_CONES:
+		for at: Vector2 in AX_CONES[color]:
+			_cone(_off_road(at, 8.2, 0.0).origin, color)
+	_trees()
+	_hills(900.0, 1250.0, 0.0)
+
+
+func _super_stunt() -> void:
+	var t := track as SuperStuntTrack
+	_woods = Rect2(-880, -780, 1760, 1640)
+	_tree_count = 420
+	_gate(0.0, "FINISH", Color("202024"))
+	_gate(track.start_distance, "START", Color("202024"))
+	_signs()
+	for s: float in t.signs:
+		_board(s, 1.0, t.signs[s], RED, Color.WHITE)
+	_store(_beside_road(Vector2(-762.7, 452.4), 24.0), "SAM'S", Color("5a28c0"))
+	_store(_beside_road(Vector2(-712.8, 471.6), 20.0))
+	_hut(_beside_road(Vector2(-512, 61), 18.0))
+	_house(Transform3D(Basis.IDENTITY, Vector3(9.1, 0, 108.1)))
+	_barn(Transform3D(Basis.IDENTITY, Vector3(-30.2, 0, 145)))
+	_reserved.append_array([Vector2(9, 108), Vector2(-30, 145)])
+	_barn(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(446, SuperStuntTrack.LOW_HEIGHT, -319)))
+	for at in SS_COWS:
+		_cow(Vector3(at.x, 0, at.y))
+	for at in SS_HIGH_COWS:
+		_cow(Vector3(at.x, SuperStuntTrack.HIGH_HEIGHT, at.y), true)
+	_wreck(Transform3D(Basis.IDENTITY, Vector3(SuperStuntTrack.TUBE_X, 0, SuperStuntTrack.WRECK_Z)))
+	_trees()
+	_hills(1500.0, 1900.0, 0.0)
+
+
+## The train and the truck it ran into, in the middle of the tunnel. There is room to pass on both sides.
+func _wreck(at: Transform3D) -> void:
+	_mesh.xform = at
+	_mesh.box(Vector3(0, 0.7, -5), Vector3(2.4, 0.8, 11), DARK)
+	_mesh.box(Vector3(0, 2.7, -5.5), Vector3(2.8, 3.2, 10), Color("8a7a68"), Vector4(0.3, 0.3, 0.2, 0.2))
+	_mesh.box(Vector3(0, 1.6, 0.5), Vector3(2.2, 1.6, 1.2), Color("5a5048"))
+	_mesh.box(Vector3(0, 3.7, -0.35), Vector3(1.8, 0.8, 0.1), DARK)
+	_mesh.xform = at * Transform3D(Basis(Vector3.UP, deg_to_rad(70.0)), Vector3(0.6, 0, 3.4))
+	_mesh.box(Vector3(0, 0.7, 0.4), Vector3(1.8, 0.4, 5), DARK)
+	_mesh.box(Vector3(0, 1.6, 1.2), Vector3(2.0, 1.4, 3), RED)
+	_mesh.xform = at * Transform3D(Basis(Vector3.UP, deg_to_rad(50.0)) * Basis(Vector3.RIGHT, -0.35), Vector3(-1.8, 0.5, 3.6))
+	_mesh.box(Vector3(0, 1.2, 0), Vector3(1.9, 1.7, 1.7), YELLOW)
+	_mesh.box(Vector3(0, 1.5, 0.87), Vector3(1.6, 0.7, 0.05), DARK)
+	_solid(at, Vector3(0, 2.2, -5), Vector3(2.8, 4.4, 12))
+	_solid(at, Vector3(0, 1.4, 3.4), Vector3(5.6, 2.8, 3.2))
+
+
+## Frame of an object kept at least `clearance` metres from the centre of the road.
+func _off_road(at: Vector2, clearance: float, degrees: float) -> Transform3D:
+	var nearest := Vector2.ZERO
+	for p in track.positions:
+		var flat := Vector2(p.x, p.z)
+		if flat.distance_squared_to(at) < nearest.distance_squared_to(at) or nearest == Vector2.ZERO:
+			nearest = flat
+	var away := (at - nearest).normalized()
+	var place := nearest + away * maxf(clearance, at.distance_to(nearest))
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(degrees)), Vector3(place.x, 0, place.y))
+
+
+func _bales(at: Transform3D) -> void:
+	_mesh.xform = at
+	_mesh.box(Vector3(0, 0.4, 0), Vector3(2.8, 0.8, 1.0), Color("d8b040"))
+	_mesh.box(Vector3(0.2, 1.1, 0), Vector3(1.6, 0.7, 0.9), Color("c89c34"))
+	_solid(at, Vector3(0, 0.6, 0), Vector3(2.8, 1.2, 1.0))
+
+
+func _barrier(at: Transform3D) -> void:
+	_mesh.xform = at
+	for x: float in [-1.5, 1.5]:
+		_mesh.box(Vector3(x, 0.55, 0), Vector3(0.12, 1.1, 0.5), GREY)
+	for i in 6:
+		_mesh.box(Vector3(-1.75 + i * 0.7, 0.85, 0), Vector3(0.7, 0.35, 0.1), Color("30c030") if i % 2 == 0 else Color.WHITE)
+	_solid(at, Vector3(0, 0.6, 0), Vector3(4.2, 1.2, 0.4))
+
+
+func _cone(at: Vector3, color: Color) -> void:
+	_mesh.xform = Transform3D(Basis.IDENTITY, at)
+	_mesh.box(Vector3(0, 0.05, 0), Vector3(1.0, 0.1, 1.0), DARK)
+	_mesh.cylinder(Vector3(0, 0.1, 0), 0.4, 0.05, 1.5, 8, color)
+
+
 ## Fields and hills, as in the original, where nothing stands beside the road.
-func _little_ramp() -> void:
-	var t := track as LittleRampTrack
+func _stunt_car() -> void:
+	var t := track as StuntCarTrack
 	_woods = Rect2(-620, -620, 1240, 1240)
 	_tree_count = 260
 	_gate(0.0, "START / FINISH", Color("202024"))
 	_signs()
-	_board(t.ramp.x - 190.0, 1.0, "BIG JUMP\n%s" % LittleRampTrack.RAMP_ADVICE, RED, Color.WHITE)
-	_board(t.step.x - 60.0, 1.0, "JUMP UP\n%s" % LittleRampTrack.STEP_ADVICE, RED, Color.WHITE)
+	for s: float in t.signs:
+		_board(s, 1.0, t.signs[s], RED, Color.WHITE)
 	_house(_beside_road(Vector2(60, 455), 34.0))
 	_barn(_beside_road(Vector2(-200, 330), 34.0))
 	for i in 14:
@@ -250,14 +369,14 @@ func _barn(at: Transform3D) -> void:
 	_solid(at, Vector3(-13, 5, 0), Vector3(4.4, 10, 4.4))
 
 
-## Small shop with a red fascia, facing +Z.
-func _store(at: Transform3D) -> void:
+## Small shop with a coloured fascia, facing +Z.
+func _store(at: Transform3D, sign_text := "STORE", color := RED) -> void:
 	_mesh.xform = at
 	_mesh.box(Vector3(0, 1.9, 0), Vector3(14, 3.8, 8), WALL)
-	_mesh.box(Vector3(0, 4.3, 0.4), Vector3(15, 1.0, 9.4), RED, Vector4(0.6, 0.6, 0.6, 0.6), Color("d0d0d0"))
+	_mesh.box(Vector3(0, 4.3, 0.4), Vector3(15, 1.0, 9.4), color, Vector4(0.6, 0.6, 0.6, 0.6), Color("d0d0d0"))
 	_mesh.box(Vector3(-3.2, 1.7, 4.03), Vector3(5.5, 2.2, 0.1), Color("4870a8"))
 	_mesh.box(Vector3(3.4, 1.4, 4.03), Vector3(1.6, 2.8, 0.1), DARK)
-	_text(at * Transform3D(Basis.IDENTITY, Vector3(0, 4.25, 5.14)), "STORE", 0.8, Color.WHITE)
+	_text(at * Transform3D(Basis.IDENTITY, Vector3(0, 4.25, 5.14)), sign_text, 0.8, Color.WHITE)
 	_solid(at, Vector3(0, 2.4, 0), Vector3(14, 4.8, 8))
 
 
@@ -333,7 +452,7 @@ func _signs() -> void:
 	if track.bank_start >= 0.0:
 		_board(track.bank_start - 6.0, 1.0, "BANKED\nTURN", YELLOW, Color.BLACK)
 	if track.loop_start >= 0.0:
-		_board(track.loop_start - 105.0, 1.0, "LOOP\n70 MPH +", RED, Color.WHITE)
+		_board(track.loop_start - 105.0, 1.0, track.loop_advice, RED, Color.WHITE)
 	if not track.bypass_points.is_empty():
 		_board(track.loop_start - 70.0, 1.0, "TRAFFIC\nKEEP RIGHT", BLUE, Color.WHITE)
 	var arcade := track as HardDrivinTrack
@@ -433,8 +552,8 @@ func _is_free(at: Vector3, margin: float) -> bool:
 	return track.distance_to_road(at) > margin
 
 
-func _cow(at: Vector3) -> void:
-	if not _is_free(at, 9.0):
+func _cow(at: Vector3, anywhere := false) -> void:
+	if not anywhere and not _is_free(at, 9.0):
 		return
 	_mesh.xform = Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), at)
 	_mesh.box(Vector3(0, 1.05, 0), Vector3(0.8, 0.8, 1.8), Color("f0f0ec"))

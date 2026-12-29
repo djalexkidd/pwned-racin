@@ -6,6 +6,15 @@ extends Node
 const RATE := 22050
 const REPLAY_JINGLE := preload("res://assets/sounds/instant-replay.ogg")
 const CREDIT := preload("res://assets/sounds/credit.ogg")
+## The credit sound, a C, played as the first notes of Super Mario Bros. for the cheat code:
+## when each note starts, in eighths, and its height in semitones above C.
+const CREDIT_TUNE: Array[Vector2i] = [
+	Vector2i(0, 4), Vector2i(1, 4), Vector2i(3, 4), Vector2i(5, 0), Vector2i(6, 4), Vector2i(8, 7),
+]
+const CREDIT_TUNE_EIGHTH := 0.15
+## Octaves above the recording, whose low C hardly carries a melody.
+const CREDIT_TUNE_OCTAVE := 1
+const CREDIT_TUNE_TAIL := 0.7 # Length of the last note.
 const PWNED: Array[AudioStream] = [
 	preload("res://assets/sounds/pwned1.ogg"),
 	preload("res://assets/sounds/pwned2.ogg"),
@@ -23,6 +32,7 @@ var _skid := AudioStreamPlayer.new()
 var _wind := AudioStreamPlayer.new()
 var _effects := AudioStreamPlayer.new()
 var _credit := AudioStreamPlayer.new()
+var _credit_tune: AudioStreamWAV # Built when first needed.
 var _jingle := AudioStreamPlayer.new()
 var _pwned := AudioStreamPlayer.new()
 var _blast := AudioStreamPlayer.new()
@@ -86,7 +96,10 @@ func silence_car() -> void:
 		player.stop()
 
 
-func play_credit() -> void:
+func play_credit(as_tune := false) -> void:
+	if as_tune and _credit_tune == null:
+		_credit_tune = _build_credit_tune()
+	_credit.stream = _credit_tune if as_tune else CREDIT
 	_credit.play()
 
 
@@ -132,6 +145,26 @@ func stop_replay() -> void:
 
 
 # ---------------------------------------------------------------- synthesis
+
+## One sound rather than six, so that the rhythm does not depend on the frame rate.
+func _build_credit_tune() -> AudioStreamWAV:
+	var rate := AudioServer.get_mix_rate()
+	var samples := PackedFloat32Array()
+	for i in CREDIT_TUNE.size():
+		var note := CREDIT_TUNE[i]
+		var last := i == CREDIT_TUNE.size() - 1
+		var seconds := CREDIT_TUNE_TAIL if last else (CREDIT_TUNE[i + 1].x - note.x) * CREDIT_TUNE_EIGHTH
+		var fade := (0.3 if last else 0.008) * rate # Notes cut short would click.
+		var playback := CREDIT.instantiate_playback()
+		playback.start()
+		var frames := playback.mix_audio(pow(2.0, CREDIT_TUNE_OCTAVE + note.y / 12.0), int(seconds * rate))
+		playback.stop()
+		for k in frames.size():
+			samples.append((frames[k].x + frames[k].y) * 0.5 * minf((frames.size() - k) / fade, 1.0))
+	var stream := _to_stream(samples, false)
+	stream.mix_rate = int(rate)
+	return stream
+
 
 func _to_stream(samples: PackedFloat32Array, looping: bool) -> AudioStreamWAV:
 	var bytes := PackedByteArray()

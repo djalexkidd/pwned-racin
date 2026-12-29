@@ -94,9 +94,10 @@ func _run() -> void:
 	_check("which is shown", main.state == Main.State.HALL and main.hall_screen.circuit == Circuits.HARD_DRIVIN)
 	c._pressed[&"right"] = true
 	await _ticks(4)
-	_check("right shows the next circuit", main.hall_screen.circuit == Circuits.LITTLE_RAMP)
-	c._pressed[&"right"] = true
-	await _ticks(4)
+	_check("right shows the next circuit", main.hall_screen.circuit == Circuits.AUTOCROSS)
+	for circuit in Circuits.IDS.size() - 2:
+		c._pressed[&"right"] = true
+		await _ticks(4)
 	_check("and then the first one again", main.hall_screen.circuit == Circuits.PWNED)
 
 	var reloaded := HallOfFame.new()

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Lets the autopilot drive a whole race and prints what happened.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/race_test.gd -- --no-wheel [--no-traffic] [--speed | --stunt | --littleramp]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/race_test.gd -- --no-wheel [--no-traffic] [--speed | --stunt | --littleramp | --steppingstones | --autocross | --superstunt]
 ## --speed and --stunt run that route of the Hard Drivin' circuit.
 
 const MAX_SECONDS := 600.0
@@ -24,6 +24,12 @@ func _initialize() -> void:
 	main.settings.circuit = Circuits.HARD_DRIVIN if stunt or arguments.has("--speed") else Circuits.PWNED
 	if arguments.has("--littleramp"):
 		main.settings.circuit = Circuits.LITTLE_RAMP
+	if arguments.has("--steppingstones"):
+		main.settings.circuit = Circuits.STEPPING_STONES
+	if arguments.has("--autocross"):
+		main.settings.circuit = Circuits.AUTOCROSS
+	if arguments.has("--superstunt"):
+		main.settings.circuit = Circuits.SUPER_STUNT
 	root.add_child(main)
 	main.autopilot_race = true
 

@@ -143,8 +143,41 @@ func _run() -> void:
 	_check("time up", main.state == Main.State.GAME_OVER)
 	await _ticks(600)
 	_check("game over menu", main._menu_page == "over")
+	await _konami()
 	print("FAILURES: %d" % failures)
 	quit(failures)
+
+
+func _konami() -> void:
+	var code: Array[Key] = [KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT, KEY_BACKSPACE, KEY_ENTER]
+	main.go_to_title()
+	for key in code.slice(2): # Without the first two.
+		await _press(key)
+	_check("half the code gives nothing", not main.infinite_time)
+	main.go_to_title()
+	await _press(KEY_DOWN)
+	for key in code:
+		await _press(key)
+	_check("nor does the code on RACE", main.mode == Main.Mode.RACE and not main.infinite_time)
+	main.go_to_title()
+	await _press(KEY_UP) # A press too many before it does not matter.
+	await _press(KEY_DOWN)
+	for key in code:
+		await _press(key)
+	_check("the Konami code opens a time trial without limit", main.state == Main.State.TRANSMISSION and main.mode == Main.Mode.TIME_TRIAL and main.infinite_time)
+	_check("with the tune instead of the credit sound", main.sfx._credit.playing and main.sfx._credit.stream == main.sfx._credit_tune)
+	main.start_race()
+	main._set_state(Main.State.RACING)
+	main.car.engine_on = true
+	main.time_left = 0.1
+	await _ticks(120)
+	_check("time never runs out", main.state == Main.State.RACING and main.hud.infinite_time and main.race_time > 0.5)
+	main.start_race()
+	_check("kept when racing again", main.infinite_time)
+	_check("the font has the infinity sign", Hud.SERIF.has_char("∞".unicode_at(0)))
+	main.go_to_title()
+	await _press(KEY_ENTER)
+	_check("forgotten at the title screen", main.state == Main.State.TRANSMISSION and not main.infinite_time and main.sfx._credit.stream == Sfx.CREDIT)
 
 
 func _ticks(count: int) -> void:
