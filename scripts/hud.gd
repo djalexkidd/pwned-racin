@@ -7,6 +7,8 @@ const SERIF := preload("res://assets/fonts/LiberationSerif-Regular.ttf")
 ## Arcade pixel font of the dashboard. Every character is a full em wide.
 const PIXEL := preload("res://assets/fonts/PressStart.ttf")
 ## Panel size in its own units; it is scaled to HEIGHT_RATIO of the screen.
+const CREDIT := "2026 - DJALEXKIDD"
+const CREDIT_SIZE := 12
 const PANEL := Vector2(640, 126)
 const HEIGHT_RATIO := 0.29
 
@@ -54,6 +56,7 @@ var menu: Array[String] = []
 var menu_index := 0
 var menu_title := ""
 var footer := ""
+var show_credit := false # Signature in the bottom right corner, on the title screen.
 var flash := 0.0 # White flash on impact.
 
 var _message := ""
@@ -110,6 +113,8 @@ func _draw() -> void:
 		_draw_menu(view)
 	if footer != "":
 		_centered(footer, size.y - 18.0, 20, Color(1, 1, 1, 0.9))
+	if show_credit:
+		_draw_credit()
 
 
 func _draw_menu(view: Rect2) -> void:
@@ -125,6 +130,13 @@ func _draw_menu(view: Rect2) -> void:
 		if selected:
 			draw_rect(Rect2(box.position.x + 6, top - 31 + i * line, box.size.x - 12, line), Color(0.8, 0.1, 0.08, 0.85))
 		_centered(menu[i], top - 4 + i * line, 27, YELLOW if selected else Color.WHITE)
+
+
+func _draw_credit() -> void:
+	var width := PIXEL.get_string_size(CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE).x
+	var at := Vector2(size.x - width - 18.0, size.y - 18.0)
+	draw_string(PIXEL, at + Vector2(2, 2), CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE, Color(0, 0, 0, 0.75))
+	draw_string(PIXEL, at, CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE, Color.WHITE)
 
 
 func _centered(text: String, baseline: float, font_size: int, color: Color) -> void:

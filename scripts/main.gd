@@ -1046,5 +1046,6 @@ func _update_hud() -> void:
 		if not car.stalled and car.uses_stick() and car.gear == 0 and absf(car.speed) < 1.0:
 			hud.subtitle = "CLUTCH DOWN, FIRST GEAR"
 	hud.footer = ""
+	hud.show_credit = state == State.TITLE
 	if state == State.TITLE:
 		hud.footer = "Wheel connected: D-pad + X" if controls.wheel_connected else "No wheel found: arrow keys + Enter, or gamepad"
