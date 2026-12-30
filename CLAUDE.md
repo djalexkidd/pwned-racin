@@ -138,7 +138,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `AutocrossData` and `SuperStuntData` hold the joints decoded from the segment tables of the arcade ROM (set `racedriv`, DSK board
   ROMs 4030 / 4031: 49 segments at 0xc078, 725 at 0x101c4, 64 bytes each). 40 units = 1 foot, so 131.2336 = 1 m;
   x = (Y - cy) / 131.2336, z = (cx - X) / 131.2336, centre (21000, 2900) and (-46000, -30800). The game does not need the ROM.
-- As in the arcade, START stands after FINISH: `s = 0` is the finish line and the first lap is shorter. No traffic: no stunt has a detour.
+- As in the arcade, START stands after FINISH: `s = 0` is the finish line and the first lap is shorter. No traffic.
 - Autocross is flat; cones are only visual, bales and barriers are solid and kept off the road.
 - Super Stunt: `SuperStuntTrack` generates the split loop and the corkscrews at the size of the original, the rest comes from the joints.
   The mountain outlines are approximate; `super_stunt_test` checks that nothing of it crosses the road.
@@ -178,7 +178,8 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   the last index: this is what keeps the bridge crossing and the loop unambiguous.
 - The loop is a geodesic (constant slant), so holding the wheel straight goes through it. It needs
   about 90 km/h. Skipping it stalls the progress and puts the car back before it.
-- Traffic takes a ground-level detour around the loop (`traffic_frames`).
+  Falling out of it (`Main._fell_from_loop`) starts no countdown until the car is back on its wheels, so that the accident is seen.
+- Traffic goes through the loop, both ways, without slowing down (`traffic_loop`).
 - The banked turn needs its long blends (`BANK_BLEND`): shorter ones threw the car in the air.
 - `curvature_at` is measured in plan view on purpose, so that slopes do not count as turns.
 - After changing the layout, check `respawn_zones`, the checkpoints, `extensions`, and run

@@ -26,8 +26,6 @@ const JUMP_TOP := 14.0
 const BANK_ANGLE := deg_to_rad(35.0)
 ## Long enough for the road not to throw the car into the air at 130 km/h.
 const BANK_BLEND := 85.0
-const BYPASS_MARGIN := 75.0
-const BYPASS_BULGE := 30.0
 
 const ASPHALT_A := Color("3c3f46")
 const ASPHALT_B := Color("33363d")
@@ -115,10 +113,11 @@ var lane_zones: Array[Vector3] = []
 ## Where the autopilot must steer by the road just ahead, as in the loop.
 var twisted_zones: Array[Vector2] = []
 
-## Road centreline used by traffic: follows the track but detours around the loop.
+## Road centreline used by traffic, loop included.
 var traffic_frames: Array[Transform3D] = []
 var traffic_half_widths := PackedFloat32Array()
-var bypass_points := PackedVector3Array()
+## Where that path goes through a loop. Unlike `loop_start`, does not depend on the current route.
+var traffic_loop := Vector2(ABSENT, ABSENT)
 
 var _corners: Array[Vector2] = [] # Chain distance range of each rounded corner.
 var _road_faces := PackedVector3Array()
@@ -262,12 +261,11 @@ func set_flight(car: Car, _s: float) -> void:
 	car.road_pull = Vector3.ZERO
 
 
-## Horizontal distance from a point to any road, including the traffic detour.
+## Horizontal distance from a point to the road.
 func distance_to_road(pos: Vector3) -> float:
 	var best := INF
-	for points: PackedVector3Array in [positions, bypass_points]:
-		for p in points:
-			best = minf(best, Vector2(p.x - pos.x, p.z - pos.z).length_squared())
+	for p in positions:
+		best = minf(best, Vector2(p.x - pos.x, p.z - pos.z).length_squared())
 	return sqrt(best)
 
 
@@ -538,30 +536,9 @@ func _loop_profile(heading: Vector3, side: Vector3, shift: float, top_radius: fl
 
 
 func _build_traffic_path() -> void:
-	var from_s := loop_start - BYPASS_MARGIN
-	var to_s := loop_end + BYPASS_MARGIN
-	var from := frame_at(from_s).origin
-	var to := frame_at(to_s).origin
 	for i in count:
-		if distances[i] >= from_s:
-			break
 		_add_traffic_frame(positions[i], tangents[i], ups[i], half_widths[i])
-	var steps := 90
-	for k in steps + 1:
-		bypass_points.append(_bypass_point(from, to, float(k) / steps))
-	for k in steps:
-		var tangent := (bypass_points[k + 1] - bypass_points[maxi(k - 1, 0)]).normalized()
-		_add_traffic_frame(bypass_points[k], tangent, Vector3.UP, ROAD_HALF_WIDTH)
-	for i in count:
-		if distances[i] > to_s:
-			_add_traffic_frame(positions[i], tangents[i], ups[i], half_widths[i])
-
-
-func _bypass_point(from: Vector3, to: Vector3, t: float) -> Vector3:
-	var p := from.lerp(to, t)
-	p.z = lerpf(from.z, to.z, smoothstep(0.0, 1.0, t)) - BYPASS_BULGE * pow(sin(PI * t), 2.0)
-	p.y = 0.0
-	return p
+	traffic_loop = Vector2(loop_start, loop_end)
 
 
 func _add_traffic_frame(pos: Vector3, tangent: Vector3, up: Vector3, half: float) -> void:
@@ -583,7 +560,6 @@ func _build_roads(mesh: MeshBuilder) -> void:
 	for i in count:
 		_road_segment(mesh, i, (i + 1) % count)
 	_bridge_details(mesh)
-	_bypass_mesh(mesh)
 	_start_line(mesh, 0.0)
 
 
@@ -698,24 +674,6 @@ func _bridge_details(mesh: MeshBuilder) -> void:
 			mesh.normals.append_array(pillar.normals)
 			mesh.colors.append_array(pillar.colors)
 			_structure_faces.append_array(pillar.vertices)
-
-
-## Ground-level detour that lets traffic avoid the loop.
-func _bypass_mesh(mesh: MeshBuilder) -> void:
-	var drop := Vector3(0, -0.025, 0)
-	for k in bypass_points.size() - 1:
-		var a := bypass_points[k] + drop
-		var b := bypass_points[k + 1] + drop
-		var ra := (bypass_points[k + 1] - bypass_points[maxi(k - 1, 0)]).normalized().cross(Vector3.UP)
-		var rb := (bypass_points[mini(k + 2, bypass_points.size() - 1)] - bypass_points[k]).normalized().cross(Vector3.UP)
-		var half := ROAD_HALF_WIDTH
-		var out := half + SHOULDER
-		_road_quad(mesh, a - ra * half, a + ra * half, b + rb * half, b - rb * half, ASPHALT_A if (k / 8) % 2 == 0 else ASPHALT_B)
-		_road_quad(mesh, a - ra * out, a - ra * half, b - rb * half, b - rb * out, SHOULDER_COLOR)
-		_road_quad(mesh, a + ra * half, a + ra * out, b + rb * out, b + rb * half, SHOULDER_COLOR)
-		if k % 6 < 2:
-			var lift := Vector3(0, 0.012, 0)
-			mesh.quad(a - ra * 0.12 + lift, a + ra * 0.12 + lift, b + rb * 0.12 + lift, b - rb * 0.12 + lift, LINE_COLOR)
 
 
 func _start_line(mesh: MeshBuilder, s: float) -> void:

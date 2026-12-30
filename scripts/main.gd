@@ -72,6 +72,7 @@ var _circuits := {} # Id to [track, scenery, traffic], built when first needed.
 var _state_time := 0.0
 var _trail: Array[Transform3D] = []
 var _off_road := 0.0
+var _fell_from_loop := false # Left the road inside the loop: let the accident happen.
 var _wrong_way := 0.0
 var _last_second := 0
 var _menu_page := "" # "", "main", "pause", "options", "over"
@@ -436,6 +437,7 @@ func _place_car(s: float, lateral := LANE) -> void:
 	autopilot.restart(s)
 	_trail.clear()
 	_off_road = 0.0
+	_fell_from_loop = false
 	_wrong_way = 0.0
 
 
@@ -1016,7 +1018,13 @@ func _extend_time(index: int) -> void:
 ## Handles leaving the road, skipping the loop and driving backwards.
 func _check_course(here: Dictionary, step: float, on_course: bool, delta: float) -> void:
 	var missed_loop: bool = here.s > track.loop_start - 80.0 and here.s < track.loop_end and here.gap > 14.0
-	if not on_course and here.gap > 12.0:
+	missed_loop = missed_loop and not _fell_from_loop
+	if car.grounded_wheels > 0 and on_course and absf(here.height) < 2.0:
+		# Only once the road climbs: the foot of the loop can be reached from the grass.
+		_fell_from_loop = here.s > track.loop_start and here.s < track.loop_end and (_fell_from_loop or track.ups[hint].y < 0.9)
+	if _fell_from_loop and car.grounded_wheels == 0 and car.linear_velocity.length() > 1.0:
+		_off_road = 0.0 # Still falling or tumbling.
+	elif not on_course and here.gap > 12.0:
 		_off_road += delta * (2.0 if missed_loop else 1.0)
 		var remaining := ceili((OFF_ROAD_LIMIT - _off_road) / (2.0 if missed_loop else 1.0))
 		hud.notify("%s  %d" % ["TAKE THE LOOP!" if missed_loop else "GET BACK ON THE ROAD", maxi(remaining, 0)], Color.WHITE, 0.2)

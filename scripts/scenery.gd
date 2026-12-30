@@ -473,8 +473,6 @@ func _signs() -> void:
 		_board(track.bank_start - 6.0, 1.0, "BANKED\nTURN", YELLOW, Color.BLACK)
 	if track.loop_start >= 0.0:
 		_board(track.loop_start - 105.0, 1.0, track.loop_advice, RED, Color.WHITE)
-	if not track.bypass_points.is_empty():
-		_board(track.loop_start - 70.0, 1.0, "TRAFFIC\nKEEP RIGHT", BLUE, Color.WHITE)
 	var arcade := track as HardDrivinTrack
 	if arcade != null and arcade.dropoff_start >= 0.0:
 		_board(arcade.dropoff_start - 45.0, 1.0, "DROP-OFF\nSLOW 30", YELLOW, Color.BLACK)

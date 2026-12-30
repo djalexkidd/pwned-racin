@@ -96,7 +96,7 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
 ## Driving tips
 
 - Jump: 45 mph (70 km/h) at most, or the landing wrecks the car.
-- Loop: at least 60 mph (95 km/h), keep the wheel straight. The detour is for traffic only.
+- Loop: at least 60 mph (95 km/h), keep the wheel straight. Traffic goes through it too, both ways: stay in your lane.
 - Hard Drivin' open bridge: 40 to 55 mph (65 to 90 km/h). Slower falls short, faster lands too hard.
 - Super Stunt: 80 to 87 mph (130 to 140 km/h) for the jump, at least 70 mph (110 km/h) for the split loop, at least 45 mph (70 km/h) for
   the corkscrews, 65 to 105 mph (100 to 170 km/h) at the foot of the launch hill. In the tunnel, climb the wall to pass the wreck.

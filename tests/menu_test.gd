@@ -129,13 +129,36 @@ func _run() -> void:
 	_check("fire is out after the replay", not main.replay.explosion.visible and main.car.visual.get_child(0).material_override == null and not main.sfx._blast.playing)
 	_check("replay skipped, back in the race", main.state == Main.State.RACING and not main.car.has_crashed and not main.sfx._jingle.playing)
 
-	# Sit on the detour next to the loop.
+	# Sit on the grass next to the loop.
 	main.progress = main.track.loop_start - 10.0
 	main._place_car(main.progress)
-	var beside := main.track.bypass_points[45] + Vector3(0, 0.6, 0)
+	var beside := main.track.frame_at(main.track.loop_start) * Vector3(30, 0.6, 0)
 	main.car.place(Transform3D(Basis.IDENTITY, beside), 0.0)
-	await _ticks(700)
+	await _ticks(60)
+	_check("missing the loop is reported", main.hud._message.begins_with("TAKE THE LOOP!"))
+	await _ticks(640)
 	_check("missing the loop puts the car back before it", main.progress < main.track.loop_start - 100.0)
+
+	# Drive off the side of the loop: the accident must be seen, not cut short by a countdown.
+	main.time_left = 60.0
+	main.progress = main.track.loop_start - 5.0
+	main._place_car(main.progress)
+	main.car.linear_velocity = -main.car.global_basis.z * 28.0
+	main.car.driver_override = { steer = 0.0, throttle = 1.0, brake = 0.0 }
+	main.hud.notify("", Color.WHITE)
+	var nagged := false
+	var fell := false
+	for i in 1200:
+		if main.state != Main.State.RACING:
+			break
+		if main.progress > main.track.loop_start + 22.0:
+			main.car.driver_override = { steer = 1.0, throttle = 1.0, brake = 0.0 }
+		fell = fell or main._fell_from_loop and main.car.grounded_wheels == 0
+		nagged = nagged or main.hud._message.begins_with("TAKE THE LOOP!")
+		await _ticks(1)
+	_check("falling from the loop ends in a crash, without a countdown", fell and not nagged and main.state == Main.State.CRASHED)
+	main.car.driver_override = {}
+	main.respawn()
 
 	main.time_left = 0.3
 	await _ticks(120)

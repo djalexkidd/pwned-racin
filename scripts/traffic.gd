@@ -10,6 +10,9 @@ const FLEET := [
 	["dumper", "d8a020"], ["sedan", "c8c8d0"],
 ]
 
+## The loop starts to bend the road ahead of a vehicle this far from it.
+const LOOP_APPROACH := 15.0
+
 var track: Track
 var player: Car
 var vehicles: Array[TrafficVehicle] = []
@@ -135,8 +138,10 @@ func _lane_point(vehicle: TrafficVehicle, distance: float) -> Transform3D:
 	return Transform3D(Basis(right, up, right.cross(up)), frames[i].origin.lerp(frames[j].origin, t) + right * offset)
 
 
-## Slows down for curves and for the crest of the jump.
+## Slows down for curves and for the crest of the jump, but not in the loop.
 func _corner_speed(vehicle: TrafficVehicle) -> float:
+	if vehicle.travelled > track.traffic_loop.x - LOOP_APPROACH and vehicle.travelled < track.traffic_loop.y + LOOP_APPROACH:
+		return vehicle.cruise
 	var here := _lane_point(vehicle, vehicle.travelled)
 	var ahead := _lane_point(vehicle, vehicle.travelled + 14.0 * vehicle.lane)
 	var bend := here.basis.z.angle_to(ahead.basis.z)
