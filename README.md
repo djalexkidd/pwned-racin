@@ -2,7 +2,7 @@
 
 A low-poly arcade driving simulation inspired by *Hard Drivin'*: three laps against
 the clock with a jump, a banked turn, a bridge, a loop, two-way traffic, and an
-instant replay every time you wreck the car. Or a race against seven computer-driven cars.
+instant replay every time you wreck the car. Or a race against seven computer-driven cars. Or against your friends, on the network.
 
     godot --path .
 
@@ -53,6 +53,25 @@ or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the whee
 - **RACE**: three laps against seven rivals, no clock and no traffic. You start last: finish first. Light contact is fine,
   hard hits wreck both cars. Rivals keep racing while you restart after a crash.
 
+## Network games
+
+**NETWORK GAME** in the main menu, for up to 8 cars. Set PLAYER NAME and CAR COLOR there (the colour is also used offline), then:
+
+- **HOST A GAME**: choose the mode, then its duration or the number of bots (0 to 6, as far as the grid has room), and
+  OPEN THE GAME. The transmission screen shows WAITING FOR PLAYERS... until somebody joins. The host chooses the circuit,
+  everybody their own transmission. The start is given when everybody has turned their key, or 30 seconds after the last arrival.
+- **JOIN A GAME**: games on the local network are listed; otherwise ENTER IP ADDRESS (the host's screen shows it).
+
+- **TIME TRIAL**: the best lap within the chosen time wins, as many laps as you like. The other cars are see-through and cannot
+  be touched. No traffic. RESTART LAP in the pause menu goes back to the start line. Can be joined at any time.
+- **RACE**: the first after three laps wins. The other cars are solid. Cannot be joined once started.
+
+There is no instant replay, and the pause menu does not stop the game. Network laps do not count for the records.
+
+The host's firewall must let UDP ports 19890 (game) and 19891 (search) in. With firewalld:
+`sudo firewall-cmd --add-port=19890-19891/udp` (add `--permanent` to keep it). A firewall on the joining computer may hide the list of games:
+type the address instead. Over the Internet, the host must forward port 19890.
+
 ## Circuits
 
 - **PWNED RACIN'** (2.7 km): the original figure-eight.
@@ -95,6 +114,7 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
 - `scripts/stunt_car_track.gd` base of the Stunt Car Racer circuits; `little_ramp_*.gd` and `stepping_stones_*.gd` each of them and its road joints.
 - `scripts/car.gd` vehicle physics, crash rules and force feedback.
 - `scripts/transmission_screen.gd` transmission and circuit choice screen.
+- `scripts/network.gd` network games: session, shared clock, search. `scripts/remote_car.gd` cars of the other players.
 - `scripts/hall_of_fame.gd` saved tables, `scripts/hall_screen.gd` initials entry and display.
 - `scripts/replay.gd` instant replay. `scripts/traffic.gd` traffic. `scripts/rivals.gd`, `scripts/rival_driver.gd` opponents. `scripts/hud.gd` dashboard.
 - `addons/racing_wheel/` small C extension driving the wheel (evdev on Linux, raw HID or DirectInput on Windows), since Godot only

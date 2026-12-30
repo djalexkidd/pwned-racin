@@ -35,6 +35,7 @@ var time_left := 0.0
 var infinite_time := false
 var show_time := false
 var place := 0 # Rank in the race against rivals, 0 in time trial.
+var best_lap := 0.0
 var field_size := 0
 var show_place := false
 var score := 0
@@ -55,6 +56,10 @@ var headline := "" # Line at the very top, used by INSTANT REPLAY.
 var menu: Array[String] = []
 var menu_index := 0
 var menu_title := ""
+## Colour sample at the end of some lines of the menu, by index.
+var menu_samples := {}
+## Standings of a network game, from the first: {text, color, mine}.
+var board: Array[Dictionary] = []
 var footer := ""
 var show_credit := false # Signature in the bottom right corner, on the title screen.
 var flash := 0.0 # White flash on impact.
@@ -97,6 +102,8 @@ func _draw() -> void:
 		_centered("∞" if infinite_time else format_countdown(time_left), view.end.y - 14.0, 46, color)
 	if place > 0 and show_place:
 		_centered("%s / %d" % [ordinal(place), field_size], view.end.y - 14.0, 46, YELLOW)
+	if not board.is_empty():
+		_draw_board()
 	if headline != "":
 		_centered(headline, 56.0, 46, Color.WHITE)
 	if menu_title == "": # A titled menu page takes the place of these texts.
@@ -120,7 +127,12 @@ func _draw() -> void:
 func _draw_menu(view: Rect2) -> void:
 	var line := 38.0
 	var top := view.size.y * 0.47 if not show_dash else view.size.y * 0.3
-	var box := Rect2(size.x * 0.5 - 290, top - 42, 580, menu.size() * line + 26)
+	if show_dash and menu_title == "" and title != "":
+		top = view.size.y * 0.54 # Below the result of the race.
+	var width := 580.0
+	for item in menu:
+		width = maxf(width, SERIF.get_string_size(item, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + 60.0)
+	var box := Rect2((size.x - width) * 0.5, top - 42, width, menu.size() * line + 26)
 	if menu_title != "":
 		_centered(menu_title, top - 62, 48, YELLOW)
 	draw_rect(box, Color(0, 0, 0, 0.6))
@@ -130,6 +142,22 @@ func _draw_menu(view: Rect2) -> void:
 		if selected:
 			draw_rect(Rect2(box.position.x + 6, top - 31 + i * line, box.size.x - 12, line), Color(0.8, 0.1, 0.08, 0.85))
 		_centered(menu[i], top - 4 + i * line, 27, YELLOW if selected else Color.WHITE)
+		if menu_samples.has(i):
+			var sample := Rect2(box.end.x - 62, top - 25 + i * line, 44, 26)
+			draw_rect(sample, menu_samples[i])
+			draw_rect(sample, Color.WHITE, false, 2.0)
+
+
+func _draw_board() -> void:
+	var line := 24.0
+	var width := 0.0
+	for row in board:
+		width = maxf(width, PIXEL.get_string_size(row.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x)
+	draw_rect(Rect2(14, 14, width + 48, board.size() * line + 12), Color(0, 0, 0, 0.5))
+	for i in board.size():
+		var y := 40.0 + i * line
+		draw_rect(Rect2(24, y - 15, 14, 14), board[i].color)
+		draw_string(PIXEL, Vector2(48, y), board[i].text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, YELLOW if board[i].mine else Color.WHITE)
 
 
 func _draw_credit() -> void:
@@ -174,11 +202,11 @@ func _draw_dash(top: float, height: float) -> void:
 	# Scores.
 	_plate(Rect2(5, 9, 142, 112))
 	_readout(Rect2(11, 15, 130, 31), "SCORE", str(score))
-	_readout(Rect2(11, 50, 130, 31), "LAP %d/%d TIME" % [mini(lap, laps), laps], format_time(lap_time))
+	_readout(Rect2(11, 50, 130, 31), "LAP %d/%d TIME" % [mini(lap, laps), laps] if laps > 0 else "LAP %d TIME" % lap, format_time(lap_time))
 	if place > 0:
 		_readout(Rect2(11, 85, 130, 31), "POSITION", "%d/%d" % [place, field_size])
 	else:
-		_readout(Rect2(11, 85, 130, 31), "BEST LAP", format_time(settings.best_laps[settings.circuit]))
+		_readout(Rect2(11, 85, 130, 31), "BEST LAP", format_time(best_lap) if best_lap > 0.0 else "-:--:--")
 
 	# Small gauges.
 	var strain := clampf(rpm / Car.REDLINE, 0.0, 1.0)

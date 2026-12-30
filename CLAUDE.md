@@ -47,6 +47,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `super_stunt_test` | The same checks on Super Stunt, then each stunt driven from its respawn point |
 | `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin`, `--littleramp`, `--steppingstones`, `--superstunt` for those circuits |
 | `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
+| `network_test` | Network games between two processes: search, lobby, ghosts, collisions, results, late arrival. **Real time: no `--fixed-fps`**; uses the real ports, so one at a time |
 | `cow_test` | The cow in front of each barn: standing on the ground, off the road, moos when hit but not in the replay |
 | `signs_test` | Speeds on the road signs of every circuit in both units |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
@@ -75,7 +76,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
     TITLE -> TRANSMISSION -> COUNTDOWN -> RACING -> FINISHED -> NAME_ENTRY -> HALL -> TITLE
                                            |  ^ \-> GAME_OVER (time up)
                                            v  |
-                                       CRASHED -> REPLAY          HALL also opens from TITLE
+                                       CRASHED -> REPLAY          HALL and TEXT_ENTRY also open from TITLE
 
 | File | Role |
 | --- | --- |
@@ -90,6 +91,9 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `track.gd` | Base class and original circuit: generates the road, its collision, the traffic path, `locate()`, respawn points |
 | `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
 | `rivals.gd`, `rival_driver.gd` | The seven opponents of the RACE mode: grid, ranking, recovery; their autopilot |
+| `network.gd` | Network games: ENet session, roster, shared clock, search on the local network, ranking |
+| `remote_car.gd`, `remote_cars.gd` | Cars driven on other machines: message format, extrapolation; their container |
+| `network_menu.gd`, `text_entry.gd` | Menu pages of the network games; page to type a name or an address |
 | `replay.gd` | Records the last seconds, plays them back from the side |
 | `explosion.gd` | Fireball, wreckage, flames and smoke of the car in the replay |
 | `autopilot.gd` | Drives the car seen in the aerial title view, the car after the finish, and the tests |
@@ -259,6 +263,20 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - Between racing cars only the closing speed counts (`CAR_IMPACT_LIMIT`): rubbing is allowed.
 - Cars are on collision layer 2, like traffic: suspension rays (mask 1) must not land on another car.
 
+### Network games
+
+- `net.active()` is the switch: `Main.mode` keeps its meaning. Every machine simulates its own car only (the host its bots too), so
+  steering never waits. The host owns the session (`_publish` sends it whole at each change); clients send reports (`_ready_up`, `_lap`...).
+- `net.clock` is shared by all, in seconds: start, end, race and lap times all come from it. It advances with the physics ticks and drifts
+  towards real time, as ticks run in bursts. Never use it with `--fixed-fps`.
+- `RemoteCar` shows a car where it is *now*: the last state (30 per second, `encode()`) carried forward to `net.clock`. It is steered by its
+  velocity, so that it pushes and is pushed. Its layer (4) keeps remote cars from touching each other. Each machine decides about the crashes of its own cars.
+- TIME TRIAL: transparent cars without collisions, no traffic, laps from the finish line (`_first_line()`), neither records nor hall of fame.
+- RACE: `Rivals` is in the tree on every machine, for the ghosts and `race_distance`, but only has a `field` on the host. Remote cars are its `guests`.
+  Bots have ids -1, -2... in `net.roster`. The ranking is `net.standings()`.
+- No replay: `CRASHED` goes straight to `respawn()`. Never pause the tree: `Car.hands_off` lets the car coast behind the menus.
+- Raise `Network.PROTOCOL` whenever a message or `RemoteCar.encode()` changes. Data from the network is checked and names are cleaned (`clean_name`).
+
 ### Retro frame rate
 
 - `settings.frame_rate` picks a rate in `Settings.FRAME_RATES` (estimates, no documented figure). `Main._pace_picture`
@@ -303,4 +321,4 @@ the game window open; only its steering, forces and resting pedals were checked 
 
 These were only tested with simulated input or silent audio: force feedback feel while driving,
 pedal axis assignment, button numbers, H-pattern shifter, when the shift LEDs light up, clutch bite point, initials
-notches, and the balance of all sounds by ear. Ask the user before assuming they are right.
+notches, and the balance of all sounds by ear. Network games were only tested between two processes of one machine. Ask the user before assuming they are right.

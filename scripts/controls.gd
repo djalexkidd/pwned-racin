@@ -102,6 +102,8 @@ var _previous := {}
 var _pressed := {}
 var _key_steer := 0.0
 var _key_clutch := 0.0
+var _keyboard_muted := false
+var _keyboard_returning := false
 ## False while another window has the keyboard.
 var focused := true
 
@@ -147,7 +149,8 @@ func _physics_process(delta: float) -> void:
 	_held.clear()
 	analog_wheel = false
 	shifter_gear = 0
-	var clutch_held := Input.is_physical_key_pressed(KEY_SHIFT)
+	_check_keyboard()
+	var clutch_held := not _keyboard_muted and Input.is_physical_key_pressed(KEY_SHIFT)
 	overturn = 0.0
 	pad_steer = 0.0
 	wheel_speed = wheel_speed if wheel_connected else 0.0
@@ -156,9 +159,9 @@ func _physics_process(delta: float) -> void:
 
 	_read_keyboard(delta)
 	steer = _key_steer
-	if Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W):
+	if _key(KEY_UP) or _key(KEY_W):
 		gas = 1.0
-	if Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S):
+	if _key(KEY_DOWN) or _key(KEY_S):
 		stop = 1.0
 
 	if _held.has(&"accept"):
@@ -250,14 +253,31 @@ func set_leds(amount: int) -> void:
 		_wheel.set_leds(amount)
 
 
+## Leaves the keyboard to a text being typed. It comes back once its keys are released, so that the
+## one that ended the text does nothing else.
+func mute_keyboard(muted: bool) -> void:
+	_keyboard_returning = _keyboard_muted and not muted
+	_keyboard_muted = _keyboard_muted or muted
+
+
+func _check_keyboard() -> void:
+	if _keyboard_returning and not KEYS.keys().any(Input.is_physical_key_pressed):
+		_keyboard_muted = false
+		_keyboard_returning = false
+
+
+func _key(key: Key) -> bool:
+	return not _keyboard_muted and Input.is_physical_key_pressed(key)
+
+
 func _read_keyboard(delta: float) -> void:
 	for key: Key in KEYS:
-		if Input.is_physical_key_pressed(key):
+		if _key(key):
 			_held[KEYS[key]] = true
 	var target := 0.0
-	if Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A):
+	if _key(KEY_LEFT) or _key(KEY_A):
 		target -= 1.0
-	if Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D):
+	if _key(KEY_RIGHT) or _key(KEY_D):
 		target += 1.0
 	var rate := 2.6 if target != 0.0 and target * _key_steer >= 0.0 else 5.0
 	_key_steer = move_toward(_key_steer, target, rate * delta)

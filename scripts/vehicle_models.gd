@@ -6,17 +6,42 @@ extends RefCounted
 const GLASS := Color("20242c")
 const TYRE := Color("141414")
 const RIM := Color("b8b8bc")
+## Colours a player can choose, the first one by default. The computer takes the next ones.
+const CAR_COLORS := [
+	["RED", "d01818"], ["BLUE", "2060d8"], ["YELLOW", "f0d020"], ["GREEN", "20a048"], ["ORANGE", "f07818"],
+	["WHITE", "f0f0f0"], ["PURPLE", "8038b0"], ["CYAN", "20b8c8"], ["PINK", "f070b0"], ["BLACK", "2c2c34"],
+]
+
+
+static func car_color(index: int) -> Color:
+	return Color(CAR_COLORS[index][1])
+
+
+## The first `amount` colours nobody has taken.
+static func free_colors(taken: Array[int], amount: int) -> Array[int]:
+	var out: Array[int] = []
+	for i in CAR_COLORS.size():
+		if i not in taken and out.size() < amount:
+			out.append(i)
+	return out
 
 
 static func sports_car(color: Color) -> Node3D:
 	var root := Node3D.new()
-	var body := MeshBuilder.new()
-	_sports_body(body, color)
-	root.add_child(body.build_instance())
+	var body := MeshInstance3D.new()
+	body.mesh = sports_body(color)
+	root.add_child(body)
 	for z: float in [Car.FRONT_Z, Car.REAR_Z]:
 		for x: float in [-Car.WHEEL_X, Car.WHEEL_X]:
 			root.add_child(_wheel_node(Vector3(x, -0.23, z), Car.WHEEL_RADIUS, 0.24))
 	return root
+
+
+## Body of the sports car, without its wheels.
+static func sports_body(color: Color) -> ArrayMesh:
+	var body := MeshBuilder.new()
+	_sports_body(body, color)
+	return body.build_mesh()
 
 
 static func _sports_body(m: MeshBuilder, color: Color) -> void:

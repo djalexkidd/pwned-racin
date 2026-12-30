@@ -10,6 +10,7 @@ const LAYOUT := Vector2(648, 320)
 const AUTO_X := 146.0
 const STICK_X := 530.0
 const NEUTRAL_SLOT := 4
+const TITLE := "CHOOSE TRANSMISSION TYPE"
 const PIVOT := Vector2(330, 330)
 ## Share of the full steering at which the arrow is right under a choice.
 const ARROW_REACH := 0.6
@@ -35,6 +36,16 @@ var has_lever := false
 var time_left := 0.0
 var key_name := "ENTER"
 
+# Network games only.
+var title := TITLE
+## Call to turn the key, with the time left. Hidden while there is nobody to race against.
+var can_start := true
+## Someone else chooses the circuit.
+var circuit_locked := false
+var details := "" # Rules of the game, under the circuit.
+var address := "" # For the others to join.
+var players: Array[Dictionary] = [] # {name, color, ready}
+
 var _ratio := 1.0
 var _origin := Vector2.ZERO
 var _steer_shown := 0.0
@@ -44,6 +55,16 @@ func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+
+
+## Back to what a game against the computer shows.
+func reset_network() -> void:
+	title = TITLE
+	can_start = true
+	circuit_locked = false
+	details = ""
+	address = ""
+	players = []
 
 
 ## Shows the wheel where it is when the screen opens, without catching up.
@@ -78,9 +99,10 @@ func _draw() -> void:
 	_ratio = minf(height / LAYOUT.y, size.x / LAYOUT.x)
 	_origin = Vector2((size.x - LAYOUT.x * _ratio) * 0.5, height - LAYOUT.y * _ratio)
 	draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
-	_text(SERIF, Vector2(324, 27), "CHOOSE TRANSMISSION TYPE", 27, Color.WHITE)
-	_text(SERIF, Vector2(324, 51), "TURN KEY TO START", 25, YELLOW)
-	_text(PIXEL, Vector2((AUTO_X + STICK_X) * 0.5, 104), str(ceili(time_left)), 10, Color("ff2020"))
+	_text(SERIF, Vector2(324, 27), title, 27, Color.WHITE)
+	if can_start:
+		_text(SERIF, Vector2(324, 51), "TURN KEY TO START", 25, YELLOW)
+		_text(PIXEL, Vector2((AUTO_X + STICK_X) * 0.5, 104), str(maxi(ceili(time_left), 0)), 10, Color("ff2020"))
 
 	_option(AUTO_X, "AUTO", "NO CLUTCH", not stick)
 	_option(STICK_X, "STICK", "MUST USE CLUTCH", stick)
@@ -94,16 +116,33 @@ func _draw() -> void:
 	_steering_wheel()
 	_text(PIXEL, Vector2(330, 274), "STEER TO CHOOSE", 8, CYAN)
 	_text(PIXEL, Vector2(330, 287), "KEY: " + key_name, 8, CYAN)
+	if address != "":
+		_text(PIXEL, Vector2(330, 301), "IP: " + address, 8, YELLOW)
+	_players()
+
+
+## Everybody in the network game, down the left side. A yellow name has turned the key.
+func _players() -> void:
+	for i in players.size():
+		var y := 142.0 + i * 15.0
+		var player := players[i]
+		draw_set_transform(_origin, 0.0, Vector2(_ratio, _ratio))
+		draw_rect(Rect2(-54, y - 9, 10, 10), player.color)
+		draw_rect(Rect2(-54, y - 9, 10, 10), Color.WHITE, false, 0.8)
+		var pixels := roundi(8 * _ratio)
+		draw_set_transform(Vector2.ZERO)
+		draw_string(PIXEL, (_origin + Vector2(-40, y) * _ratio).round(), player.name, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels, YELLOW if player.ready else Color.WHITE)
 
 
 func _circuit() -> void:
 	var x := (AUTO_X + STICK_X) * 0.5
 	draw_set_transform(_origin, 0.0, Vector2(_ratio, _ratio))
 	draw_rect(Rect2(x - 104, 136, 208, 28), Color.WHITE, false, 1.2)
-	for side: float in [-1.0, 1.0]: # Up and down arrows.
+	for side: float in ([] if circuit_locked else [-1.0, 1.0]): # Up and down arrows.
 		var tip := Vector2(x, 150 + side * 25)
 		draw_colored_polygon([tip, tip + Vector2(-8, -side * 7), tip + Vector2(8, -side * 7)], YELLOW)
-	_text(PIXEL, Vector2(x, 119), "CIRCUIT", 8, CYAN)
+	_text(PIXEL, Vector2(x, 119), "CIRCUIT OF THE HOST" if circuit_locked else "CIRCUIT", 8, CYAN)
+	_text(PIXEL, Vector2(x, 186), details, 7, CYAN)
 	_text(SERIF, Vector2(x, 157), Circuits.TITLES[circuit], 20, Color.WHITE)
 
 

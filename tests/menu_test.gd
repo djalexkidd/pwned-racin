@@ -29,13 +29,13 @@ func _run() -> void:
 	_check("title menu", main._menu_page == "main")
 	await _press(KEY_DOWN)
 	await _press(KEY_DOWN)
+	await _press(KEY_DOWN)
 	await _press(KEY_ENTER)
 	_check("hall of fame opens from the title", main.state == Main.State.HALL and main.hall_screen.visible)
 	await _press(KEY_ENTER)
 	_check("and closes", main._menu_page == "main" and not main.hall_screen.visible)
-	await _press(KEY_DOWN)
-	await _press(KEY_DOWN)
-	await _press(KEY_DOWN)
+	for i in 4:
+		await _press(KEY_DOWN)
 	await _press(KEY_ENTER)
 	_check("options open", main._menu_page == "options")
 	var chase := main.settings.chase_camera

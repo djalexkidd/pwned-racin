@@ -27,7 +27,7 @@ func _run() -> void:
 	await _course()
 	main.settings.circuit = Circuits.PWNED
 	main.start_race()
-	_check("back to the first circuit", main.track.id == Circuits.PWNED and main._world.get_child_count() == 4 and main.traffic.vehicles.size() == 14)
+	_check("back to the first circuit", main.track.id == Circuits.PWNED and main._world.get_child_count() == 5 and main.traffic.vehicles.size() == 14)
 	await _ticks(60)
 	print("FAILURES: %d" % failures)
 	quit(failures)

@@ -23,6 +23,9 @@ const BUMP_SPRING := 420000.0
 const RIDE_HEIGHT := 0.55
 const BURNT_TINT := Color(0.16, 0.14, 0.13)
 
+## Ground, cars and traffic, cars of the other players (RemoteCar.LAYER).
+const COLLISIONS := 1 | 2 | 4
+
 const FRONT_GRIP := 1.12
 const REAR_GRIP := 1.24
 const GRASS_GRIP := 0.55
@@ -83,6 +86,8 @@ var controls: Controls
 var settings: Settings
 ## When set, replaces the driver: {steer, throttle, brake}.
 var driver_override := {}
+## The driver is busy in a menu while the game goes on: the car coasts.
+var hands_off := false
 var engine_on := false
 var crash_enabled := true
 ## Share of gravity left in the air, given by the circuit.
@@ -151,7 +156,7 @@ func _init() -> void:
 	contact_monitor = true
 	max_contacts_reported = 8
 	collision_layer = 2 # Not 1: suspension rays must never land on another car.
-	collision_mask = 1 | 2
+	collision_mask = COLLISIONS
 	var material := PhysicsMaterial.new()
 	material.friction = 0.35
 	material.bounce = 0.1
@@ -167,6 +172,14 @@ func _ready() -> void:
 	for child in visual.get_children():
 		if child.has_meta(&"wheel"):
 			_wheel_nodes.append(child)
+
+
+func set_paint(color: Color) -> void:
+	if color == paint:
+		return
+	paint = color
+	if visual != null:
+		(visual.get_child(0) as MeshInstance3D).mesh = VehicleModels.sports_body(color)
 
 
 func _add_box(at: Vector3, size: Vector3) -> void:
@@ -248,6 +261,11 @@ func _physics_process(delta: float) -> void:
 		steer_input = driver_override.steer
 		throttle = driver_override.throttle
 		brake = driver_override.brake
+		handbrake = false
+	elif hands_off:
+		steer_input = 0.0
+		throttle = 0.0
+		brake = 0.0
 		handbrake = false
 	if has_crashed:
 		throttle = 0.0

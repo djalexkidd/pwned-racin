@@ -21,6 +21,15 @@ var volume := 0.8
 var chase_camera := false
 ## Index in FRAME_RATES.
 var frame_rate := 0
+## Shown to the others in network games.
+var player_name := Network.DEFAULT_NAME
+## Index in VehicleModels.CAR_COLORS.
+var car_color := 0
+## Last choices for the network games.
+var net_race := false
+var net_minutes := 5
+var net_bots := 3
+var net_address := ""
 ## Records of each circuit. A best race of 0 means none yet.
 var best_laps := {
 	Circuits.PWNED: 90.0, Circuits.HARD_DRIVIN: 110.0, Circuits.AUTOCROSS: 45.0, Circuits.SUPER_STUNT: 175.0,
@@ -46,6 +55,12 @@ func load_from_disk() -> void:
 	volume = clampf(file.get_value("options", "volume", volume), 0.0, 1.0)
 	chase_camera = file.get_value("options", "chase_camera", chase_camera)
 	frame_rate = clampi(file.get_value("options", "frame_rate", frame_rate), 0, FRAME_RATES.size() - 1)
+	player_name = Network.clean_name(str(file.get_value("network", "player_name", player_name)))
+	car_color = clampi(file.get_value("network", "car_color", car_color), 0, VehicleModels.CAR_COLORS.size() - 1)
+	net_race = file.get_value("network", "net_race", net_race)
+	net_minutes = clampi(file.get_value("network", "net_minutes", net_minutes), 1, 60)
+	net_bots = clampi(file.get_value("network", "net_bots", net_bots), 0, Network.MAX_CARS - 2)
+	net_address = str(file.get_value("network", "net_address", net_address))
 	circuit = str(file.get_value("options", "circuit", circuit))
 	if circuit not in Circuits.IDS:
 		circuit = Circuits.PWNED
@@ -60,6 +75,8 @@ func save_to_disk() -> void:
 	var file := ConfigFile.new()
 	for key: String in ["automatic", "metric", "force_feedback", "wheel_rotation", "volume", "chase_camera", "frame_rate", "circuit"]:
 		file.set_value("options", key, get(key))
+	for key: String in ["player_name", "car_color", "net_race", "net_minutes", "net_bots", "net_address"]:
+		file.set_value("network", key, get(key))
 	for id in Circuits.IDS:
 		file.set_value("records", _record_key(id, "best_lap"), best_laps[id])
 		file.set_value("records", _record_key(id, "best_race"), best_races[id])

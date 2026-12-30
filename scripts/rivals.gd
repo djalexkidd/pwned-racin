@@ -1,12 +1,9 @@
 class_name Rivals
 extends Node3D
-## The seven computer-driven cars of the RACE mode. They are real `Car`s, with the
-## same physics and crash rules as the player's, driven by `RivalDriver`.
+## The computer-driven cars of the RACE mode: seven, or as many as wanted in a network game. They are
+## real `Car`s, with the same physics and crash rules as the player's, driven by `RivalDriver`.
 
 const COUNT := 7
-const PAINTS: Array[Color] = [
-	Color("2060d8"), Color("f0d020"), Color("20a048"), Color("f07818"), Color("f0f0f0"), Color("8038b0"), Color("20b8c8"),
-]
 ## Starting grid: two staggered columns, the player on the last place, on the right.
 const GRID_FIRST := 8.0
 const GRID_STEP := 4.5
@@ -48,10 +45,14 @@ var player: Car
 var player_lateral := 0.0
 var player_distance := 0.0
 var player_track: Track
+## Those taking part in the race.
 var field: Array[Rival] = []
-## Every car of the race, the player's included.
+## Every car of the race: the player's, those of the field, then the guests.
 var cars: Array[Car] = []
+## Cars of a network race driven on other machines.
+var guests: Array[RemoteCar] = []
 
+var _garage: Array[Rival] = [] # Out of the tree while they do not take part.
 var _tracks: Array[Track] = [] # One per route, never in the tree: only for their centrelines.
 var _tracks_of := "" # Circuit they belong to.
 var _ghosts: Array[Car] = []
@@ -67,17 +68,16 @@ func _init(against: Car, controls: Controls) -> void:
 	for i in COUNT:
 		var rival := Rival.new()
 		rival.car.name = "Rival%d" % (i + 1)
-		rival.car.paint = PAINTS[i]
 		rival.car.controls = controls
 		rival.car.settings = settings
-		add_child(rival.car)
-		field.append(rival)
-		cars.append(rival.car)
+		_garage.append(rival)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		_free_tracks()
+		for rival in _garage:
+			rival.car.free()
 
 
 func _free_tracks() -> void:
@@ -95,8 +95,8 @@ static func grid_lateral(place: int) -> float:
 	return -GRID_LANE if place % 2 == 0 else GRID_LANE
 
 
-## Lines everybody up, engines off. Must be in the tree.
-func line_up(circuit: String) -> void:
+## Lines everybody up, engines off, with one rival per colour (see VehicleModels.CAR_COLORS). Must be in the tree.
+func line_up(circuit: String, colors: Array[int]) -> void:
 	if _tracks_of != circuit:
 		_free_tracks()
 		_tracks_of = circuit
@@ -107,9 +107,11 @@ func line_up(circuit: String) -> void:
 	_held = false
 	for car in _ghosts.duplicate():
 		_make_solid(car)
-	for i in COUNT:
+	_set_field(colors.size())
+	for i in field.size():
 		var rival := field[i]
-		var rank := float(i) / (COUNT - 1)
+		var rank := float(i) / (field.size() - 1) if field.size() > 1 else 0.5
+		rival.car.set_paint(VehicleModels.car_color(colors[i]))
 		rival.top_speed = lerpf(TOP_SPEEDS.x, TOP_SPEEDS.y, rank)
 		rival.skill = lerpf(SKILLS.x, SKILLS.y, rank)
 		rival.lap = 1
@@ -123,6 +125,35 @@ func line_up(circuit: String) -> void:
 		_tracks[0].set_flight(rival.car, 0.0)
 		rival.car.driver_override = { steer = 0.0, throttle = 0.0, brake = 1.0 }
 		_put(rival, grid_distance(rival.driver.track, i), grid_lateral(i))
+
+
+func _set_field(amount: int) -> void:
+	while field.size() > amount:
+		_garage.push_front(field.pop_back())
+		remove_child(_garage[0].car)
+	while field.size() < amount:
+		field.append(_garage.pop_front())
+		add_child(field[-1].car)
+	cars = [player]
+	for rival in field:
+		cars.append(rival.car)
+	cars.append_array(guests)
+
+
+func add_guest(car: RemoteCar) -> void:
+	guests.append(car)
+	cars.append(car)
+	for ghost in _ghosts:
+		ghost.add_collision_exception_with(car)
+
+
+func remove_guest(car: RemoteCar) -> void:
+	if car not in guests:
+		return
+	guests.erase(car)
+	cars.erase(car)
+	for other in cars:
+		other.remove_collision_exception_with(car)
 
 
 func go() -> void:
@@ -176,14 +207,30 @@ func _distance_of(rival: Rival) -> float:
 	return race_distance(rival.driver.track, rival.lap, rival.progress)
 
 
+func distance_of(index: int) -> float:
+	return _distance_of(field[index])
+
+
+## Distance of the player the rivals adapt their pace to: the first one.
+func _leading_distance() -> float:
+	var out := player_distance
+	for guest in guests:
+		out = maxf(out, guest.distance)
+	return out
+
+
 func lateral_of(car: Car) -> float:
 	if car == player:
 		return player_lateral
+	if car is RemoteCar:
+		return car.lateral
 	return field[cars.find(car) - 1].driver.here.get("lateral", 0.0)
 
 
 ## True when `car` follows the same branches as `track`.
 func same_route(track: Track, car: Car) -> bool:
+	if car is RemoteCar:
+		return absf(car.route_length - track.length) < 0.1
 	var other := player_track if car == player else field[cars.find(car) - 1].driver.track
 	return is_equal_approx(other.length, track.length)
 
@@ -195,7 +242,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_tick += 1
 	_update_ghosts()
-	for i in COUNT:
+	for i in field.size():
 		var rival := field[i]
 		if not rival.car.engine_on:
 			continue
@@ -209,7 +256,7 @@ func _physics_process(delta: float) -> void:
 
 func _drive(rival: Rival, delta: float) -> void:
 	var driver := rival.driver
-	var pace := 1.0 + clampf((player_distance - _distance_of(rival)) * ELASTIC, -ELASTIC_MAX, ELASTIC_MAX)
+	var pace := 1.0 + clampf((_leading_distance() - _distance_of(rival)) * ELASTIC, -ELASTIC_MAX, ELASTIC_MAX)
 	driver.top_speed = COOL_DOWN_SPEED if rival.finished else rival.top_speed * pace
 	driver.skill = minf(rival.skill * pace, SKILL_MAX)
 	rival.car.driver_override = driver.drive(delta)
@@ -258,6 +305,10 @@ func _put(rival: Rival, s: float, lateral: float) -> void:
 ## The player comes back at a standstill, engine off, in the middle of the race.
 func ghost_player() -> void:
 	_make_ghost(player)
+
+
+func is_ghost(car: Car) -> bool:
+	return car in _ghosts
 
 
 func _make_ghost(car: Car) -> void:
