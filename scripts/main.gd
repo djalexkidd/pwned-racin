@@ -1229,9 +1229,9 @@ func _menu_items() -> Array[String]:
 
 func _menu_input() -> void:
 	var items := _menu_items()
-	if _menu_page == "join" and hud.menu_index < hud.menu.size():
-		# Games come and go: stay on the same line.
-		var line := items.find(hud.menu[hud.menu_index])
+	if _menu_page == "join" and items != hud.menu and _menu_index < hud.menu.size():
+		# Games come and go: stay on the same line. Not hud.menu_index, which is one move late.
+		var line := items.find(hud.menu[_menu_index])
 		_menu_index = line if line >= 0 else _menu_index
 	_menu_index = mini(_menu_index, items.size() - 1)
 	hud.menu = items

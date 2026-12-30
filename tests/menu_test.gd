@@ -48,6 +48,22 @@ func _run() -> void:
 	_check("menus stay smooth", await _pictures(60) == 60)
 	await _press(KEY_BACKSPACE)
 	_check("back to title menu", main._menu_page == "main")
+	main._open_menu("join")
+	await _ticks(2)
+	main.net.search(false) # Only the games below, not those of the real network.
+	await _press(KEY_DOWN)
+	_check("the address can be reached while searching", main._menu_items()[main._menu_index] == "ENTER IP ADDRESS")
+	var game := { "name": "A", "race": false, "circuit": Circuits.PWNED, "players": 1, "open": true, "address": "", "seen": 0 }
+	main.net.games = { 1: game, 2: game.duplicate() }
+	await _ticks(5)
+	_check("and stays selected when games appear", main._menu_items()[main._menu_index] == "ENTER IP ADDRESS")
+	await _press(KEY_UP)
+	await _press(KEY_UP)
+	_check("two games that look the same can both be selected", main._menu_index == 0)
+	await _press(KEY_DOWN)
+	_check("going down too", main._menu_index == 1)
+	main.net.games.clear()
+	main._open_menu("main")
 	await _press(KEY_ENTER)
 	_check("credit sound plays", main.sfx._credit.playing)
 	_check("transmission screen", main.state == Main.State.TRANSMISSION and main.transmission.visible and not main.transmission.stick)
