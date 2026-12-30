@@ -129,6 +129,9 @@ func _draw_menu(view: Rect2) -> void:
 	var top := view.size.y * 0.47 if not show_dash else view.size.y * 0.3
 	if show_dash and menu_title == "" and title != "":
 		top = view.size.y * 0.54 # Below the result of the race.
+	if menu_title != "" and not show_dash:
+		top = view.size.y * 0.3
+	line = minf(line, (size.y - 50.0 - top) / menu.size()) # Long pages are tightened, down to the footer.
 	var width := 580.0
 	for item in menu:
 		width = maxf(width, SERIF.get_string_size(item, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x + 60.0)
@@ -140,7 +143,7 @@ func _draw_menu(view: Rect2) -> void:
 	for i in menu.size():
 		var selected := i == menu_index
 		if selected:
-			draw_rect(Rect2(box.position.x + 6, top - 31 + i * line, box.size.x - 12, line), Color(0.8, 0.1, 0.08, 0.85))
+			draw_rect(Rect2(box.position.x + 6, top - 8 - line * 0.6 + i * line, box.size.x - 12, line), Color(0.8, 0.1, 0.08, 0.85))
 		_centered(menu[i], top - 4 + i * line, 27, YELLOW if selected else Color.WHITE)
 		if menu_samples.has(i):
 			var sample := Rect2(box.end.x - 62, top - 25 + i * line, 44, 26)

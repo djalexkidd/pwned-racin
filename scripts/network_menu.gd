@@ -31,11 +31,10 @@ func items(page: String) -> Array[String]:
 				"HOST A GAME", "JOIN A GAME", "BACK",
 			]
 		"host":
-			return [
-				"< MODE: %s >" % ("RACE" if settings.net_race else "TIME TRIAL"),
-				"< BOTS: %d >" % settings.net_bots if settings.net_race else "< DURATION: %d MIN >" % settings.net_minutes,
-				"OPEN THE GAME", "BACK",
-			]
+			if settings.net_race:
+				return ["< MODE: RACE >", "< BOTS: %d >" % settings.net_bots,
+						"< BOT DIFFICULTY: %d / %d >" % [settings.net_difficulty, Rivals.LEVELS], "OPEN THE GAME", "BACK"]
+			return ["< MODE: TIME TRIAL >", "< DURATION: %d MIN >" % settings.net_minutes, "OPEN THE GAME", "BACK"]
 		"join":
 			var out: Array[String] = []
 			for game: Dictionary in net.games.values():
@@ -60,15 +59,22 @@ func change(page: String, index: int, by: int) -> bool:
 	if page == "network" and index == COLOR_LINE:
 		settings.car_color = posmod(settings.car_color + by, VehicleModels.CAR_COLORS.size())
 		return true
-	if page != "host" or index > 1:
+	if page != "host" or index >= _host_options():
 		return false
 	if index == 0:
 		settings.net_race = not settings.net_race
+	elif index == 2:
+		settings.net_difficulty = wrapi(settings.net_difficulty + by, 1, Rivals.LEVELS + 1)
 	elif settings.net_race:
 		settings.net_bots = posmod(settings.net_bots + by, Network.MAX_CARS - 1) # Room for two players.
 	else:
 		settings.net_minutes = MINUTES[posmod(maxi(MINUTES.find(settings.net_minutes), 0) + by, MINUTES.size())]
 	return true
+
+
+## Lines of the "host" page before OPEN THE GAME: bots have one more.
+func _host_options() -> int:
+	return 3 if settings.net_race else 2
 
 
 ## Page that a line opens, or one of the actions "name", "address", "open" and "connect", or "".
@@ -77,7 +83,7 @@ func accept(page: String, index: int) -> String:
 		"network":
 			return ["name", "", "host", "join", "main"][index]
 		"host":
-			return ["", "", "open", "network"][index]
+			return ["open", "network"][index - _host_options()] if index >= _host_options() else ""
 		"join":
 			var games := net.games.values()
 			var after := index - maxi(games.size(), 1)

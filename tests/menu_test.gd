@@ -46,6 +46,7 @@ func _run() -> void:
 	await _press(KEY_RIGHT)
 	_check("frame rate changes", main.settings.frame_rate == 1)
 	_check("menus stay smooth", await _pictures(60) == 60)
+	await _options()
 	await _press(KEY_BACKSPACE)
 	_check("back to title menu", main._menu_page == "main")
 	main._open_menu("join")
@@ -130,6 +131,8 @@ func _run() -> void:
 	_check("the key starts the engine", not main.car.stalled)
 
 	main.car._crash("TEST")
+	await _ticks(2)
+	_check("a crash shakes the gamepad", main.controls.rumble.y > 0.8)
 	_check("crash cracks the windshield, without text", main.state == Main.State.CRASHED and main.windshield.visible and main.hud.title == "" and main.hud.subtitle == "")
 	await _ticks(400)
 	_check("replay runs, jingle plays", main.state == Main.State.REPLAY and main.sfx._jingle.playing and not main.windshield.visible)
@@ -184,6 +187,49 @@ func _run() -> void:
 	await _konami()
 	print("FAILURES: %d" % failures)
 	quit(failures)
+
+
+## Each line changes its own setting, and stops at its limits.
+func _options() -> void:
+	var settings := main.settings
+	settings.wind_volume = 1.0 # Muted by default: it could not go down.
+	var labels := {
+		"BOT DIFFICULTY": "bot_difficulty", "STICK SENSITIVITY": "stick_sensitivity", "GAMEPAD VIBRATION": "pad_vibration",
+		"ENGINE VOLUME": "engine_volume", "WIND VOLUME": "wind_volume",
+	}
+	for label: String in labels:
+		var line := -1
+		for i in main._menu_items().size():
+			line = i if main._menu_items()[i].contains(label) else line
+		main._menu_index = line
+		var before: float = settings.get(labels[label])
+		await _press(KEY_LEFT)
+		_check("%s goes down" % label, line >= 0 and settings.get(labels[label]) < before)
+		await _press(KEY_RIGHT)
+		_check("%s comes back" % label, is_equal_approx(settings.get(labels[label]), before))
+	settings.bot_difficulty = Rivals.LEVELS
+	main._change_option(2, 1)
+	_check("difficulty goes round", settings.bot_difficulty == 1)
+	settings.bot_difficulty = Rivals.NORMAL
+	for i in 30:
+		main._change_option(5, 1)
+	_check("sensitivity stops at its limit", settings.stick_sensitivity == Settings.STICK_RANGE.y)
+	var controls := main.controls
+	_check("stick: half way steers half way, full gives full lock", is_equal_approx(controls.stick_curve(0.5), 0.5) and is_equal_approx(controls.stick_curve(-1.0), -1.0))
+	settings.stick_sensitivity = 1.0
+	_check("stick: usual curve at 100%", is_equal_approx(controls.stick_curve(-0.5), -0.25))
+	settings.engine_volume = 0.0
+	settings.wind_volume = 0.0
+	main._apply_volumes()
+	main.sfx.update_car(5000.0, 1.0, 0.0, 50.0, false)
+	_check("engine and wind can be muted", main.sfx._engine.volume_db < -70.0 and main.sfx._wind.volume_db < -70.0)
+	settings.engine_volume = 1.0
+	settings.wind_volume = 1.0
+	main._apply_volumes()
+	main.sfx.update_car(5000.0, 1.0, 0.0, 50.0, false)
+	_check("and are as loud as before at 100%", is_equal_approx(main.sfx._engine.volume_db, -11.0) and main.sfx._wind.volume_db > -8.0)
+	main.sfx.silence_car()
+	main._menu_index = 0
 
 
 func _konami() -> void:

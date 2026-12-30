@@ -102,7 +102,7 @@ func _ready() -> void:
 	controls.settings = settings
 	add_child(controls)
 	add_child(sfx)
-	sfx.set_volume(settings.volume)
+	_apply_volumes()
 	_add_sky()
 	car.controls = controls
 	car.settings = settings
@@ -367,6 +367,7 @@ func start_race() -> void:
 	car.driver_override = {}
 	if race:
 		rivals.player_track = track
+		rivals.difficulty = settings.net_difficulty if net.active() else settings.bot_difficulty
 		rivals.line_up(track.id, _rival_colors())
 		autopilot = rivals.player_driver(track)
 	progress = _grid_distance()
@@ -1218,9 +1219,14 @@ func _menu_items() -> Array[String]:
 			return [
 				"< VIEW: %s >" % ("CHASE" if settings.chase_camera else "DRIVER"),
 				"< SPEED: %s >" % ("KM/H" if settings.metric else "MPH"),
+				"< BOT DIFFICULTY: %d / %d >" % [settings.bot_difficulty, Rivals.LEVELS],
 				"< FORCE FEEDBACK: %d%% >" % roundi(settings.force_feedback * 100.0),
 				("< WHEEL ROTATION: %d° >" if controls.wheel_travel > Settings.WHEEL_ROTATIONS[0] else "WHEEL ROTATION: %d°") % roundi(controls.steering_range()),
+				"< STICK SENSITIVITY: %d%% >" % roundi(settings.stick_sensitivity * 100.0),
+				"< GAMEPAD VIBRATION: %d%% >" % roundi(settings.pad_vibration * 100.0),
 				"< VOLUME: %d%% >" % roundi(settings.volume * 100.0),
+				"< ENGINE VOLUME: %d%% >" % roundi(settings.engine_volume * 100.0),
+				"< WIND VOLUME: %d%% >" % roundi(settings.wind_volume * 100.0),
 				"< FRAME RATE: %s >" % Settings.FRAME_RATE_NAMES[settings.frame_rate],
 				"BACK",
 			]
@@ -1355,18 +1361,39 @@ func _change_option(index: int, change: int) -> void:
 			settings.metric = not settings.metric
 			scenery.metric = settings.metric
 		2:
-			settings.force_feedback = clampf(snappedf(settings.force_feedback + change * 0.1, 0.1), 0.0, 1.0)
+			settings.bot_difficulty = wrapi(settings.bot_difficulty + change, 1, Rivals.LEVELS + 1)
 		3:
+			settings.force_feedback = _step(settings.force_feedback, change)
+		4:
 			var values := Settings.WHEEL_ROTATIONS
 			if controls.wheel_travel <= values[0]:
 				return # Always the whole travel of a short wheel.
 			var at := maxi(values.find(settings.wheel_rotation), 0)
 			settings.wheel_rotation = values[posmod(at + change, values.size())]
-		4:
-			settings.volume = clampf(snappedf(settings.volume + change * 0.1, 0.1), 0.0, 1.0)
-			sfx.set_volume(settings.volume)
 		5:
+			settings.stick_sensitivity = _step(settings.stick_sensitivity, change, Settings.STICK_RANGE)
+		6:
+			settings.pad_vibration = _step(settings.pad_vibration, change)
+		7:
+			settings.volume = _step(settings.volume, change)
+		8:
+			settings.engine_volume = _step(settings.engine_volume, change)
+		9:
+			settings.wind_volume = _step(settings.wind_volume, change)
+		10:
 			settings.frame_rate = posmod(settings.frame_rate + change, Settings.FRAME_RATES.size())
+	_apply_volumes()
+
+
+## Next value of an option shown as a percentage.
+func _step(value: float, change: int, limits := Vector2(0.0, 1.0)) -> float:
+	return clampf(snappedf(value + change * 0.1, 0.1), limits.x, limits.y)
+
+
+func _apply_volumes() -> void:
+	sfx.set_volume(settings.volume)
+	sfx.engine_volume = settings.engine_volume
+	sfx.wind_volume = settings.wind_volume
 
 
 # ----------------------------------------------------------- view and sound

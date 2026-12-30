@@ -36,9 +36,10 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `menu_test` | Menus, transmission screen, pause, replay skip, missed loop, time up |
 | `clutch_test` | N/D lever in automatic. Stick gearbox: refusals, stalling, ignition, launch, H lever, key after a crash |
 | `steering_test` | Steering and force feedback direction, 0-100, braking, auto reverse |
+| `keyboard_test` | Skid pad then a lap with real key presses: no slides, no help for the gamepad. `--harddrivin`, `--autocross`, `--skill=N`, `--skip-lap`, `--lap-only` |
 | `wheel_layout_test` | Pedals, buttons and rotation of the G29 and SideWinder layouts, with a simulated wheel |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
-| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--seed=N`, `--skip-race`, `--race-only` |
+| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--seed=N`, `--difficulty=N`, `--skip-race`, `--race-only` |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
 | `harddrivin_test` | Circuit selection; dimensions, continuous road, fork, respawn of the Hard Drivin' circuit |
 | `little_ramp_test` | Little Ramp: dimensions, continuous road, both jumps from the respawn points, gravity, falling off |
@@ -199,6 +200,9 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - **STICK - MUST USE CLUTCH**: starts in neutral. Without the clutch, a gear is refused and grinds.
   The engine has its own inertia and is coupled by a progressive clutch (`CLUTCH_GRIPS`,
   `CLUTCH_OPEN`); it stalls below `STALL_RPM`. It restarts with the clutch down or in neutral.
+- Keyboard help (`_key_help`, only while `Controls.keyboard_driving`): the front slip angle, the yaw rate and the drift are limited through the steering,
+  and the pedals only get the grip left by the turn. Never for a wheel, a gamepad, `driver_override` or with the handbrake.
+  Run `keyboard_test` on its three circuits after touching the tyres, the `KEY_` constants or the key rates of `Controls`.
 - After a crash the engine is off in both modes (`cut_engine()`) and "TURN KEY TO START" shows. The
   race clock keeps running while restarting. Any `respawn()` does the same: manual reset, or being off the road
   for too long.
@@ -233,6 +237,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - evdev axes: 0 steering, 1 clutch, 2 throttle, 5 brake. Buttons are counted from 0 in the code.
 - The ignition key is the Enter button inside the red dial, "button 24" for the user (index 23).
   Index 24 (PS) is accepted too, in case of a numbering mix-up. Cross only validates menus.
+- Gamepad: `Car._update_rumble` sets the two motors through `Controls.set_rumble`, on `active_pad` only (the last one that drove).
 - `Main._set_state` calls `Controls.release_wheel()` (force, vibrations, damping), so none carries over to the next screen. A state that wants
   force (transmission centring, initials notches) sets it on each physics tick.
 
@@ -259,7 +264,9 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   the arrays under them. Each rival picks a route at random on every lap. `race_distance` makes routes comparable.
 - `hold()` freezes them during the replay only. During `CRASHED` and while the player turns the key, they go on.
 - A car put back on the road is a ghost for the other cars until it is moving and alone (`_make_ghost`).
-- Difficulty: `TOP_SPEEDS`, `SKILLS` (cornering), and `ELASTIC` (they ease off ahead of the player, push behind).
+- Difficulty: five levels, a line each in `TOP_SPEEDS`, `SKILLS` (cornering), `ELASTIC_MAX` (they ease off ahead of the player, push behind) and
+  `TUNINGS` (grip and engine of their cars, levels 4 and 5). Level 3 is the original balance. Circuits with `pace_zones` get neither more top speed
+  nor faster corners from it. In a network game only the host's `net_difficulty` counts.
   Above `SKILL_MAX` they slide off the road. About two wrecks per race on Hard Drivin' is normal.
 - Between racing cars only the closing speed counts (`CAR_IMPACT_LIMIT`): rubbing is allowed.
 - Cars are on collision layer 2, like traffic: suspension rays (mask 1) must not land on another car.

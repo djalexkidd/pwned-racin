@@ -8,14 +8,24 @@ const COUNT := 7
 const GRID_FIRST := 8.0
 const GRID_STEP := 4.5
 const GRID_LANE := 2.75
+## Difficulty: levels 1 to 5, NORMAL being the original one. The tables below have a line for each.
+const LEVELS := 5
+const NORMAL := 3
 ## Pace from the front of the grid to the back.
-const TOP_SPEEDS := Vector2(54.0, 46.0)
-const SKILLS := Vector2(0.92, 0.8)
+const TOP_SPEEDS: Array[Vector2] = [Vector2(40, 33), Vector2(47, 40), Vector2(54, 46), Vector2(58, 52), Vector2(62, 57)]
+const SKILLS: Array[Vector2] = [Vector2(0.66, 0.55), Vector2(0.8, 0.68), Vector2(0.92, 0.8), Vector2(0.93, 0.87), Vector2(0.94, 0.92)]
 const SKILL_MAX := 0.94 # Beyond this they slide off in the fast corners.
+## Grip and power of their cars. Skill alone does not make the last levels faster: grip is the limit.
+## Jumps are flown at a set speed: where there are some, a faster car would only miss them.
+const STUNT_TOP_SPEED := 54.0
+## Nor do more daring turns pay there, just after a stunt: limit for the levels above NORMAL.
+const STUNT_SKILL := 0.86
+const TUNINGS: Array[float] = [1.0, 1.0, 1.0, 1.08, 1.16]
 const JUMP_FACTOR := 1.25
 ## Rivals ease off when far ahead of the player and push when far behind.
 const ELASTIC := 0.0003 # Per metre.
-const ELASTIC_MAX := 0.07
+## Most they ease off, then most they push.
+const ELASTIC_MAX: Array[Vector2] = [Vector2(0.12, 0.03), Vector2(0.09, 0.05), Vector2(0.07, 0.07), Vector2(0.04, 0.07), Vector2(0.02, 0.07)]
 const COOL_DOWN_SPEED := 25.0 # After the finish.
 const WRECK_TIME := 2.5
 const STUCK_TIME := 4.0
@@ -34,6 +44,7 @@ class Rival:
 	var progress := 0.0
 	var top_speed := 0.0
 	var skill := 0.0
+	var boost := 1.0 # Share of the skill gained with the tuning of the car.
 	var finished := false
 	var lost := 0.0 # Time spent wrecked, or without moving forward.
 	var velocity := Vector3.ZERO # Kept while held.
@@ -41,6 +52,8 @@ class Rival:
 
 
 var player: Car
+## 1 to LEVELS, taken into account by line_up().
+var difficulty := NORMAL
 ## Where the player is, pushed by Main on every tick.
 var player_lateral := 0.0
 var player_distance := 0.0
@@ -57,6 +70,7 @@ var _tracks: Array[Track] = [] # One per route, never in the tree: only for thei
 var _tracks_of := "" # Circuit they belong to.
 var _ghosts: Array[Car] = []
 var _held := false
+var _level := NORMAL - 1 # Line of the tables, for this race.
 var _tick := 0
 
 
@@ -107,13 +121,21 @@ func line_up(circuit: String, colors: Array[int]) -> void:
 	_held = false
 	for car in _ghosts.duplicate():
 		_make_solid(car)
+	_level = clampi(difficulty, 1, LEVELS) - 1
 	_set_field(colors.size())
 	for i in field.size():
 		var rival := field[i]
 		var rank := float(i) / (field.size() - 1) if field.size() > 1 else 0.5
 		rival.car.set_paint(VehicleModels.car_color(colors[i]))
-		rival.top_speed = lerpf(TOP_SPEEDS.x, TOP_SPEEDS.y, rank)
-		rival.skill = lerpf(SKILLS.x, SKILLS.y, rank)
+		rival.top_speed = lerpf(TOP_SPEEDS[_level].x, TOP_SPEEDS[_level].y, rank)
+		rival.skill = lerpf(SKILLS[_level].x, SKILLS[_level].y, rank)
+		rival.car.tuning = TUNINGS[_level]
+		rival.boost = rival.car.tuning
+		if not _tracks[0].pace_zones.is_empty():
+			rival.boost = 1.0 # The better grip is only a margin there.
+			if _level >= NORMAL:
+				rival.skill = minf(rival.skill, STUNT_SKILL)
+			rival.top_speed = minf(rival.top_speed, STUNT_TOP_SPEED)
 		rival.lap = 1
 		rival.finished = false
 		rival.lost = 0.0
@@ -256,9 +278,9 @@ func _physics_process(delta: float) -> void:
 
 func _drive(rival: Rival, delta: float) -> void:
 	var driver := rival.driver
-	var pace := 1.0 + clampf((_leading_distance() - _distance_of(rival)) * ELASTIC, -ELASTIC_MAX, ELASTIC_MAX)
+	var pace := 1.0 + clampf((_leading_distance() - _distance_of(rival)) * ELASTIC, -ELASTIC_MAX[_level].x, ELASTIC_MAX[_level].y)
 	driver.top_speed = COOL_DOWN_SPEED if rival.finished else rival.top_speed * pace
-	driver.skill = minf(rival.skill * pace, SKILL_MAX)
+	driver.skill = minf(rival.skill * pace, SKILL_MAX) * rival.boost
 	rival.car.driver_override = driver.drive(delta)
 	var track := driver.track
 	var here := driver.here

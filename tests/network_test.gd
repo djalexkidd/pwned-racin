@@ -180,6 +180,9 @@ func _race_host() -> void:
 	main.settings.circuit = Circuits.PWNED
 	await _press(KEY_DOWN)
 	await _press(KEY_DOWN)
+	await _press(KEY_RIGHT)
+	_check("bot difficulty changes", main.settings.net_difficulty == Rivals.NORMAL + 1)
+	await _press(KEY_DOWN)
 	await _press(KEY_ENTER)
 	_check("race hosted", net.hosting() and net.mode == Main.Mode.RACE)
 	await _until("the guest joins", func() -> bool: return net.players() == 2)

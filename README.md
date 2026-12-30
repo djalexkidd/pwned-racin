@@ -42,6 +42,16 @@ some throttle: dumping it, or stopping in gear, stalls the engine. To restart, p
 down (or select neutral) and turn the ignition key. After a crash or a reset (back on the road) the engine is off with both gearboxes: turn the key. Reverse is one gear below neutral.
 Force feedback strength and wheel rotation are in the options menu.
 
+With the **keyboard**, the car helps: it keeps enough grip to turn when a pedal is floored, and steers no more than its tyres can take.
+Hold the handbrake to slide on purpose. The wheel and the gamepad get no such help.
+
+The options menu also has:
+
+- **STICK SENSITIVITY** (50 to 200%): how fast the gamepad steers around the centre of the stick. Pushed to the end, it always gives full lock.
+- **GAMEPAD VIBRATION**: crashes, landings, grass, sliding tyres, gears. 0% turns it off.
+- **ENGINE VOLUME** and **WIND VOLUME** (0% by default), on top of the general VOLUME.
+- **BOT DIFFICULTY** (1 to 5, 3 by default): the rivals of the RACE mode, from the next start on. Network games have their own, on the HOST A GAME page.
+
 **FRAME RATE** (options menu) brings back the choppy picture of 1989: ARCADE 1989 (15 pictures per second)
 or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the wheel.
 
@@ -57,7 +67,7 @@ or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the whee
 
 **NETWORK GAME** in the main menu, for up to 8 cars. Set PLAYER NAME and CAR COLOR there (the colour is also used offline), then:
 
-- **HOST A GAME**: choose the mode, then its duration or the number of bots (0 to 6, as far as the grid has room), and
+- **HOST A GAME**: choose the mode, then its duration, or the number of bots (0 to 6, as far as the grid has room) and their difficulty, and
   OPEN THE GAME. The transmission screen shows WAITING FOR PLAYERS... until somebody joins. The host chooses the circuit,
   everybody their own transmission. The start is given when everybody has turned their key, or 30 seconds after the last arrival.
 - **JOIN A GAME**: games on the local network are listed; otherwise ENTER IP ADDRESS (the host's screen shows it).

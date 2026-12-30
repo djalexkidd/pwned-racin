@@ -28,6 +28,10 @@ const PWNED: Array[AudioStream] = [
 ## When the announcer shouts the word "PWNED" in each file above, in seconds.
 const PWNED_WORD: Array[float] = [3.74, 2.15, 2.39, 2.28, 2.24, 3.32, 1.87]
 
+## Share of these two sounds, 0 to 1, from the options.
+var engine_volume := 1.0
+var wind_volume := 1.0
+
 var _engine := AudioStreamPlayer.new()
 var _skid := AudioStreamPlayer.new()
 var _wind := AudioStreamPlayer.new()
@@ -87,11 +91,11 @@ func update_car(rpm: float, throttle: float, slip: float, speed: float, grass: b
 		if not player.playing:
 			player.play()
 	_engine.pitch_scale = clampf(rpm / 3000.0, 0.25, 3.0)
-	_engine.volume_db = lerpf(-19.0, -11.0, throttle) if rpm > 300.0 else -80.0
+	_engine.volume_db = lerpf(-19.0, -11.0, throttle) + linear_to_db(maxf(engine_volume, 0.0001)) if rpm > 300.0 else -80.0
 	var rub := 0.35 * clampf(absf(speed) / 15.0, 0.0, 1.0) if grass else slip
 	_skid.pitch_scale = 0.5 if grass else 1.0
 	_skid.volume_db = linear_to_db(maxf(rub * 0.32, 0.0001))
-	_wind.volume_db = linear_to_db(clampf(absf(speed) / 60.0, 0.0001, 1.0) * 0.5)
+	_wind.volume_db = linear_to_db(maxf(clampf(absf(speed) / 60.0, 0.0, 1.0) * 0.5 * wind_volume, 0.0001))
 
 
 func silence_car() -> void:

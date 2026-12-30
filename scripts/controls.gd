@@ -64,6 +64,16 @@ const PAD_BUTTONS := {
 	JOY_BUTTON_DPAD_LEFT: &"left", JOY_BUTTON_DPAD_RIGHT: &"right",
 }
 
+## Steering with the arrows, in full locks per second: turning in, then coming back to the centre.
+const KEY_TURN_RATE := 3.5
+const KEY_RETURN_RATE := 8.0
+## Stick and trigger travel ignored, for worn gamepads.
+const PAD_DEAD_ZONE := 0.12
+## Physics ticks between two orders to the motors of the gamepad, and how long each lasts (seconds):
+## the rumble dies by itself when nobody refreshes it.
+const RUMBLE_EVERY := 6
+const RUMBLE_TIME := 0.15
+
 var settings: Settings
 ## -1 (left) to 1 (right).
 var steer := 0.0
@@ -92,7 +102,14 @@ var overturn := 0.0
 var wheel_degrees := 0.0
 ## Gamepad stick only, -1 to 1.
 var pad_steer := 0.0
+## True while the arrows drive, until the stick, a trigger or a wheel takes over.
+var keyboard_driving := true
+## Gamepad that drives, which is the one to shake, or -1.
+var active_pad := -1
+## Last strength asked of its light and heavy motors, 0 to 1, before the setting.
+var rumble := Vector2.ZERO
 
+var _rumbling := false
 var _wheel: RefCounted
 var _wheel_enabled := true
 var _wheel_seen := false
@@ -163,6 +180,9 @@ func _physics_process(delta: float) -> void:
 		gas = 1.0
 	if _key(KEY_DOWN) or _key(KEY_S):
 		stop = 1.0
+	if gas > 0.0 or stop > 0.0 or _key(KEY_LEFT) or _key(KEY_RIGHT) or _key(KEY_A) or _key(KEY_D):
+		keyboard_driving = true
+		active_pad = -1
 
 	if _held.has(&"accept"):
 		_held[&"ignition"] = true # Enter.
@@ -177,12 +197,16 @@ func _physics_process(delta: float) -> void:
 			_held[&"ignition"] = true
 		clutch_held = clutch_held or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
 		var x := Input.get_joy_axis(pad, JOY_AXIS_LEFT_X)
-		if absf(x) > 0.12:
-			x = signf(x) * (absf(x) - 0.12) / 0.88
-			steer = x * absf(x)
-			pad_steer = x
-		gas = maxf(gas, Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT))
-		stop = maxf(stop, Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT))
+		var right := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT)
+		var left := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
+		if absf(x) > PAD_DEAD_ZONE:
+			pad_steer = signf(x) * (absf(x) - PAD_DEAD_ZONE) / (1.0 - PAD_DEAD_ZONE)
+			steer = stick_curve(pad_steer)
+		gas = maxf(gas, right)
+		stop = maxf(stop, left)
+		if maxf(absf(x), maxf(right, left)) > PAD_DEAD_ZONE:
+			keyboard_driving = false
+			active_pad = pad
 
 	if wheel_connected:
 		wheel_connected = _wheel.poll()
@@ -190,6 +214,8 @@ func _physics_process(delta: float) -> void:
 			has_shifter = false # Unplugged: do not stay stuck in neutral.
 	if wheel_connected and _wheel.has_report() and focused:
 		analog_wheel = true
+		keyboard_driving = false
+		active_pad = -1
 		_read_wheel(delta)
 		gas = maxf(gas, _pedal(layout.gas))
 		stop = maxf(stop, _pedal(layout.brake))
@@ -241,8 +267,35 @@ func set_damping(amount: float) -> void:
 		_wheel.set_damping(amount * settings.force_feedback)
 
 
-## Drops the force, the vibrations and the damping.
+## Steering for a position of the stick. The sensitivity bends the curve: the ends always give full lock.
+func stick_curve(x: float) -> float:
+	return signf(x) * pow(absf(x), 2.0 / settings.stick_sensitivity)
+
+
+## Shakes the gamepad that drives, 0 to 1 for each motor. Must be refreshed on every tick.
+func set_rumble(light: float, heavy: float) -> void:
+	rumble = Vector2(clampf(light, 0.0, 1.0), clampf(heavy, 0.0, 1.0))
+	if active_pad < 0 or not focused or Engine.get_physics_frames() % RUMBLE_EVERY != 0:
+		return
+	var felt := rumble * settings.pad_vibration
+	if felt.length() > 0.02:
+		_rumbling = true
+		Input.start_joy_vibration(active_pad, felt.x, felt.y, RUMBLE_TIME)
+	elif _rumbling:
+		_stop_rumble()
+
+
+func _stop_rumble() -> void:
+	rumble = Vector2.ZERO
+	if _rumbling:
+		_rumbling = false
+		for pad in Input.get_connected_joypads():
+			Input.stop_joy_vibration(pad)
+
+
+## Drops the force, the vibrations and the damping, those of the gamepad too.
 func release_wheel() -> void:
+	_stop_rumble()
 	if wheel_connected:
 		_wheel.release()
 
@@ -279,7 +332,7 @@ func _read_keyboard(delta: float) -> void:
 		target -= 1.0
 	if _key(KEY_RIGHT) or _key(KEY_D):
 		target += 1.0
-	var rate := 2.6 if target != 0.0 and target * _key_steer >= 0.0 else 5.0
+	var rate := KEY_TURN_RATE if target != 0.0 and target * _key_steer >= 0.0 else KEY_RETURN_RATE
 	_key_steer = move_toward(_key_steer, target, rate * delta)
 
 

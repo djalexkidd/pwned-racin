@@ -1,7 +1,7 @@
 extends SceneTree
 ## RACE mode: menu, grid, no clock nor traffic, crash and reset among the rivals, then a whole
 ## race driven by the autopilot. Prints the lap times and the troubles of every car.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/rival_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--skip-race | --race-only] [--seed=N]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/rival_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--skip-race | --race-only] [--seed=N] [--difficulty=1..5]
 
 const MAX_TICKS := 90000
 
@@ -16,6 +16,9 @@ func _initialize() -> void:
 			seed(int(argument.trim_prefix("--seed=")))
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.persistent = false
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--difficulty="):
+			main.settings.bot_difficulty = int(argument.trim_prefix("--difficulty="))
 	var arcade := OS.get_cmdline_user_args().has("--harddrivin")
 	main.settings.circuit = Circuits.HARD_DRIVIN if arcade else Circuits.PWNED
 	if OS.get_cmdline_user_args().has("--littleramp"):

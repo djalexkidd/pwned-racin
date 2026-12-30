@@ -54,6 +54,17 @@ const BRAKE_FORCE := 17000.0
 const DRAG := 0.7
 const ROLLING := 160.0
 
+# Help given to the keyboard only, whose keys are all or nothing, see _update_steering().
+## Slip angle (radians) the front tyres are held under, just before their peak grip.
+const KEY_SLIP := 0.115
+## The same at walking pace, where the direction of travel means little.
+const KEY_SLIP_SLOW := 0.6
+## Sideways acceleration, as a share of the load on the wheels, and drift (radians) beyond which it steers back.
+const KEY_TURN := 1.15
+const KEY_DRIFT := 0.14
+## Share of the grip a pedal always gets, even when the turn wants it all.
+const KEY_PEDAL_SHARE := 0.25
+
 # Force feedback. Lever arms in metres, torques in N.m at the front wheels.
 ## Pneumatic trail of a tyre rolling straight. It vanishes at TRAIL_GONE (radians
 ## of slip), just past peak grip: the wheel going light announces understeer.
@@ -92,6 +103,8 @@ var engine_on := false
 var crash_enabled := true
 ## Share of gravity left in the air, given by the circuit.
 var air_gravity := 1.0
+## Multiplies the grip and the engine of the best rivals, 1 for everybody else.
+var tuning := 1.0
 ## Given by the circuit too, see Track.
 var air_steadiness := 0.0
 ## Where the roof points in a steady flight: not at the sky at the top of the split loop.
@@ -116,6 +129,7 @@ var compression: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var wheel_spin := 0.0
 var visual: Node3D
 
+var _key_help := false # A keyboard is driving, and gets the help above.
 var _wheel_nodes: Array[Node3D] = []
 var _burnt_material: StandardMaterial3D
 var _previous_transform := Transform3D.IDENTITY
@@ -132,6 +146,7 @@ var wheel_force := 0.0
 ## Frequency (Hz) and amplitude of each Vibration, before the strength setting.
 var wheel_vibrations: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _steering_torque := 0.0 # Positive turns the wheel right.
+var _load := 9.8 # On the four wheels, per kilogram, smoothed.
 var _load_difference := 0.0 # Front right minus front left.
 var _steady_load := 0.0
 var _front_scrub := 0.0
@@ -277,6 +292,7 @@ func _physics_process(delta: float) -> void:
 
 	var basis := global_basis
 	speed = linear_velocity.dot(-basis.z)
+	_key_help = controls.keyboard_driving and not controls.analog_wheel and driver_override.is_empty() and not hands_off and not has_crashed and not handbrake
 	_update_steering(steer_input)
 	var stick := uses_stick()
 	if not driver_override.is_empty():
@@ -341,6 +357,25 @@ func _update_steering(input: float) -> void:
 	if not controls.analog_wheel and driver_override.is_empty():
 		lock = lerpf(30.0, 5.0, sqrt(fast))
 	steer_angle = deg_to_rad(lock) * input
+	if _key_help and speed > 0.0 and grounded_wheels > 0:
+		# As much lock as the front tyres can use, measured from where they are going: the
+		# car does not plough on, and a slide is met with some opposite lock.
+		var inverse := global_basis.inverse()
+		var path := inverse * linear_velocity
+		var yaw := (inverse * angular_velocity).y
+		var travel := atan2(path.x + yaw * FRONT_Z, maxf(-path.z, 1.0))
+		var most := lerpf(KEY_SLIP_SLOW, KEY_SLIP, smoothstep(3.0, 9.0, speed))
+		var full := deg_to_rad(32.0)
+		# Neither spinning faster than the road can bend, nor drifting: swerves would add up.
+		var fastest := (_load * KEY_TURN + 9.8 * absf(global_basis.x.y)) / maxf(speed, 3.0)
+		var drift := atan2(path.x, maxf(-path.z, 1.0))
+		var right := minf(maxf((fastest + yaw) / (0.3 * fastest) + 0.5, 0.0), (KEY_DRIFT + drift) / (0.5 * KEY_DRIFT))
+		var left := minf(maxf((fastest - yaw) / (0.3 * fastest) + 0.5, 0.0), (KEY_DRIFT - drift) / (0.5 * KEY_DRIFT))
+		if speed < 6.0:
+			right = 1.0
+			left = 1.0
+		steer_angle = clampf(steer_angle, travel - most * clampf(left, -1.0, 1.0), travel + most * clampf(right, -1.0, 1.0))
+		steer_angle = clampf(steer_angle, -full, full)
 
 
 # ------------------------------------------------------------------ gearbox
@@ -522,7 +557,7 @@ func _engine_force(throttle: float, delta: float) -> float:
 	torque -= 45.0 * (1.0 - throttle) * clampf(wheel_rpm / 3000.0, 0.0, 1.5)
 	if has_crashed:
 		torque = 0.0
-	return torque * _ratio(gear) / WHEEL_RADIUS * signf(gear)
+	return torque * tuning * _ratio(gear) / WHEEL_RADIUS * signf(gear)
 
 
 func _idle_rev(throttle: float, delta: float) -> float:
@@ -541,6 +576,7 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 	var landing_speed := 0.0
 	var steering_torque := 0.0
 	var load_difference := 0.0
+	var total_load := 0.0
 	var front_slip := 0.0
 	_front_locking = false
 	var max_slip := 0.0
@@ -578,6 +614,7 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 		if other > 0.0:
 			load = maxf(load + (travel - other) * 14000.0, 0.0)
 		apply_force(normal * load, point - global_position)
+		total_load += load
 
 		# Tyre axes in the contact plane.
 		var heading := -basis.z
@@ -587,7 +624,7 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 		var forward := normal.cross(side)
 		var v_long := velocity.dot(forward)
 		var v_side := velocity.dot(side)
-		var grip := FRONT_GRIP if front else REAR_GRIP
+		var grip := (FRONT_GRIP if front else REAR_GRIP) * tuning
 		if grass:
 			grip *= GRASS_GRIP
 		if handbrake and not front:
@@ -609,6 +646,10 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 			stopping += load * 0.09
 		longitudinal -= clampf(v_long * share, -stopping, stopping)
 		longitudinal = clampf(longitudinal, -limit * 0.92, limit * 0.92)
+		if _key_help:
+			# Turning comes first: the pedals get what is left of the grip.
+			var spare := maxf(sqrt(maxf(limit * limit - lateral * lateral, 0.0)) * 0.92, limit * KEY_PEDAL_SHARE)
+			longitudinal = clampf(longitudinal, -spare, spare)
 
 		var total := sqrt(longitudinal * longitudinal + lateral * lateral)
 		if total > limit and total > 0.0:
@@ -633,6 +674,8 @@ func _update_wheels(drive: float, brake: float, handbrake: bool, delta: float) -
 	slip = lerpf(slip, clampf(max_slip, 0.0, 1.0), 0.2)
 	_steering_torque = steering_torque
 	_load_difference = load_difference
+	if grounded_wheels == 4: # Neither the hops nor the crests.
+		_load = lerpf(_load, maxf(total_load / mass, 9.8 * 0.7), 1.0 - exp(-delta / 0.4))
 	_front_scrub = smoothstep(0.16, 0.35, front_slip)
 	if grounded_wheels == 0:
 		airborne_time += delta
@@ -722,6 +765,7 @@ func _update_force_feedback(delta: float) -> void:
 	target -= clampf(controls.overturn * 5.0, -0.45, 0.45)
 	wheel_force = lerpf(wheel_force, clampf(target, -1.0, 1.0), 0.6)
 	_update_vibrations(moving)
+	_update_rumble(moving)
 
 	controls.set_force(wheel_force)
 	controls.set_damping(lerpf(0.12, 0.06, moving))
@@ -760,3 +804,24 @@ func _update_vibrations(moving: float) -> void:
 	wheel_vibrations[Vibration.ENGINE] = engine
 
 	wheel_vibrations[Vibration.JOLT] = Vector2(13.0, maxf(_jolt * 0.8, _thump * 0.1))
+
+
+## The two motors of a gamepad have a strength but no pitch: only what matters is kept, and
+## nothing on a clean road, as a constant buzz would hide the rest.
+func _update_rumble(moving: float) -> void:
+	var light := 0.35 * _front_scrub * moving
+	var heavy := 0.0
+	if grounded_wheels > 0:
+		light = maxf(light, 0.5 * slip * moving)
+		if on_grass:
+			heavy = 0.3 * moving
+	if _front_locking:
+		light = maxf(light, 0.45)
+	if _grind > 0.0:
+		light = maxf(light, 0.6)
+	elif _starter > 0.0:
+		light = maxf(light, 0.3)
+	elif not stalled and rpm > REDLINE - 150.0:
+		light = maxf(light, 0.2)
+	light = maxf(light, _thump * 0.25)
+	controls.set_rumble(maxf(light, _jolt * 0.7), maxf(heavy, _jolt))
