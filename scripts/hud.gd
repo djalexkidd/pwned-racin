@@ -178,7 +178,7 @@ func _draw_dash(top: float, height: float) -> void:
 	if place > 0:
 		_readout(Rect2(11, 85, 130, 31), "POSITION", "%d/%d" % [place, field_size])
 	else:
-		_readout(Rect2(11, 85, 130, 31), "BEAT " + format_time(settings.best_laps[settings.circuit]), "TO CHALLENGE")
+		_readout(Rect2(11, 85, 130, 31), "BEST LAP", format_time(settings.best_laps[settings.circuit]))
 
 	# Small gauges.
 	var strain := clampf(rpm / Car.REDLINE, 0.0, 1.0)
