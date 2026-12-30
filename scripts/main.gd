@@ -139,6 +139,7 @@ func load_circuit(id: String) -> void:
 		_circuits[id] = [built, Scenery.new(built), Traffic.new(built)]
 	track = _circuits[id][0]
 	scenery = _circuits[id][1]
+	scenery.metric = settings.metric
 	traffic = _circuits[id][2]
 	traffic.player = car
 	track.set_flight(car, 0.0)
@@ -942,6 +943,7 @@ func _change_option(index: int, change: int) -> void:
 			settings.chase_camera = not settings.chase_camera
 		1:
 			settings.metric = not settings.metric
+			scenery.metric = settings.metric
 		2:
 			settings.force_feedback = clampf(snappedf(settings.force_feedback + change * 0.1, 0.1), 0.0, 1.0)
 		3:

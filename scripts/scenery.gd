@@ -13,6 +13,11 @@ const BLUE := Color("1848b0")
 const FARM_COW := Vector3(1.5, 0, 10.5)
 ## The same at the front corner, for the barn of the SUPER STUNT TRACK whose door is 3 m from the road.
 const FARM_COW_CORNER := Vector3(11, 0, 4)
+const KMH_PER_MPH := 1.609344
+## Speeds in km/h on the road signs are multiples of this.
+const KMH_STEP := 5.0
+const BOARD_TEXT_HEIGHT := 0.62
+const BOARD_TEXT_WIDTH := 3.6
 
 # Objects of the Hard Drivin' circuit at their place in the arcade game, as x, z.
 const HD_BARNS: Array[Vector2] = [Vector2(859, -93), Vector2(-660, -630), Vector2(-564, 72)]
@@ -57,6 +62,13 @@ const SS_HIGH_COWS: Array[Vector2] = [Vector2(403.6, -301.8), Vector2(398.7, -30
 var track: Track
 ## The cows in front of the barns: unlike those of the herds, they are solid and moo when hit.
 var farm_cows: Array[StaticBody3D] = []
+## Unit of the speeds on the road signs: km/h or mph.
+var metric := false:
+	set(value):
+		metric = value
+		for label: Label3D in _boards:
+			_write_board(label)
+var _boards := {} # Label3D of each road sign to its text in mph.
 var _mesh := MeshBuilder.new()
 var _body := StaticBody3D.new()
 var _rng := RandomNumberGenerator.new()
@@ -280,7 +292,7 @@ func _solid(at: Transform3D, center: Vector3, size: Vector3) -> void:
 	_body.add_child(shape)
 
 
-func _text(at: Transform3D, text: String, height: float, color: Color) -> void:
+func _text(at: Transform3D, text: String, height: float, color: Color) -> Label3D:
 	var label := Label3D.new()
 	label.text = text
 	label.font = FONT
@@ -291,6 +303,7 @@ func _text(at: Transform3D, text: String, height: float, color: Color) -> void:
 	label.double_sided = false
 	label.transform = at
 	add_child(label)
+	return label
 
 
 ## Gable roof with its ridge along X, overhanging a box of `size` at `y`.
@@ -522,14 +535,42 @@ func _stand(x: float, height: float, width: float, color: Color) -> void:
 		_mesh.box(Vector3(x, -height * 0.5, 0), Vector3(width, height, width), color)
 
 
-## Road sign on the right (side 1) or the left (-1).
+## Road sign on the right (side 1) or the left (-1). Speeds are given in mph, see `_in_kmh`.
 func _board(s: float, side: float, text: String, color: Color, ink: Color) -> void:
 	var frame := track.frame_at(s).translated_local(Vector3(side * (track.half_widths[track.index_at(s)] + 3.5), 0, 0))
 	_mesh.xform = frame
 	_mesh.box(Vector3(0, 1.2, 0), Vector3(0.16, 2.4, 0.16), GREY)
 	_stand(0.0, frame.origin.y, 0.16, GREY)
 	_mesh.box(Vector3(0, 3.1, 0), Vector3(3.8, 1.9, 0.1), color)
-	_text(frame.translated_local(Vector3(0, 3.1, 0.07)), text, 0.62, ink)
+	var label := _text(frame.translated_local(Vector3(0, 3.1, 0.07)), text, BOARD_TEXT_HEIGHT, ink)
+	_boards[label] = text
+	_write_board(label)
+
+
+## Writes a sign in the current unit, smaller if it would not fit on the board.
+func _write_board(label: Label3D) -> void:
+	label.text = _in_kmh(_boards[label]) if metric else _boards[label]
+	var width := FONT.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_CENTER, -1, label.font_size).x
+	label.pixel_size = minf(BOARD_TEXT_HEIGHT / label.font_size, BOARD_TEXT_WIDTH / width)
+
+
+## Converts the lines "50 MPH", "65-105 MPH", "70 MPH +" and "SLOW 35" of a sign, not the other
+## numbers. A minimum speed ("+") is rounded up, so that obeying the sign is always enough.
+static func _in_kmh(text: String) -> String:
+	var number := RegEx.create_from_string("\\d+")
+	var lines := text.split("\n")
+	for i in lines.size():
+		var line := lines[i]
+		if not line.contains("MPH") and not line.begins_with("SLOW "):
+			continue
+		var found := number.search_all(line)
+		found.reverse() # From the end, to keep the positions valid.
+		for speed in found:
+			var kmh := speed.get_string().to_int() * KMH_PER_MPH
+			kmh = ceilf(kmh / KMH_STEP) * KMH_STEP if line.ends_with("+") else snappedf(kmh, KMH_STEP)
+			line = line.substr(0, speed.get_start()) + str(int(kmh)) + line.substr(speed.get_end())
+		lines[i] = line.replace("MPH", "KM/H")
+	return "\n".join(lines)
 
 
 func _trees() -> void:

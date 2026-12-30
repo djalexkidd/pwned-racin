@@ -48,6 +48,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin`, `--littleramp`, `--steppingstones`, `--superstunt` for those circuits |
 | `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
 | `cow_test` | The cow in front of each barn: standing on the ground, off the road, moos when hit but not in the replay |
+| `signs_test` | Speeds on the road signs of every circuit in both units |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
 | `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--race`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
@@ -108,6 +109,9 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `settings.circuit` is the choice, `track.id` what is loaded. Records and hall tables are per circuit;
   those of the original one keep their old names in the save files.
 - Clock (`start_time`, `extensions`), respawn zones, autopilot limits and title camera belong to the track.
+
+- Speeds on the road signs are written in mph ("50 MPH", "70 MPH +", "SLOW 35"): `Scenery` converts them when
+  `settings.metric` is set. `Main` passes the unit on when a circuit is loaded and when the option changes.
 
 ### Hard Drivin' circuit
 
