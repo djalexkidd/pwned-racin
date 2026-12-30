@@ -147,7 +147,7 @@ func _little_ramp() -> void:
 	main.car.linear_velocity = -main.car.global_basis.z * 30.0
 	while main.state != Main.State.REPLAY:
 		await process_frame
-	await _wait(3.0)
+	await _wait(1.0)
 	_shot("replay")
 	await main.replay.impact
 	await _wait(0.6)
@@ -281,7 +281,7 @@ func _crash() -> void:
 	while main.state == Main.State.CRASHED:
 		await process_frame
 	var begun := Engine.get_physics_frames()
-	await _wait(4.0)
+	await _wait(1.0)
 	_shot("replay")
 	await main.replay.impact
 	for moment: Array in [[0.1, "blast"], [0.4, "fireball"], [1.0, "fire"], [2.0, "fire_late"]]:

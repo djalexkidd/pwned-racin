@@ -117,7 +117,6 @@ func _run() -> void:
 	_check("crash cracks the windshield, without text", main.state == Main.State.CRASHED and main.windshield.visible and main.hud.title == "" and main.hud.subtitle == "")
 	await _ticks(400)
 	_check("replay runs, jingle plays", main.state == Main.State.REPLAY and main.sfx._jingle.playing and not main.windshield.visible)
-	await _ticks(560)
 	_check("a pwned sound plays", main.sfx._pwned.playing and main.sfx._pwned.stream in Sfx.PWNED)
 	main.replay.start(1.0) # Again, to watch the impact itself.
 	var early := main.replay.explosion.active
