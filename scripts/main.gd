@@ -110,6 +110,7 @@ func _ready() -> void:
 	car.crashed.connect(_on_crash)
 	car.stalled_out.connect(sfx.play.bind("stall"))
 	car.gears_ground.connect(_on_gears_ground)
+	car.cow_hit.connect(_on_cow_hit)
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -383,6 +384,12 @@ func _on_crash(reason: String) -> void:
 	windshield.shatter()
 
 
+## Live only: the replay stays silent about the cow.
+func _on_cow_hit() -> void:
+	if state != State.REPLAY:
+		sfx.play_moo()
+
+
 func _on_gears_ground() -> void:
 	sfx.play("grind")
 	hud.notify("USE THE CLUTCH", Color.WHITE, 1.2)
@@ -409,6 +416,7 @@ func _start_replay() -> void:
 	traffic.active = false
 	rivals.hold(true)
 	sfx.silence_car()
+	sfx.stop_moo() # It may outlast the crash.
 	sfx.start_replay_jingle()
 	controls.release_wheel()
 	controls.set_leds(0)

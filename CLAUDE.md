@@ -13,7 +13,7 @@ whoever changes the code.
   (`game.png`, `game-instant-replay.png`, `transmission.jpg`): check them before changing visuals.
 - Fonts: `PressStart.ttf` for the dashboard and small arcade text, `LiberationSerif-Regular.ttf`
   for big titles, messages, menus and the countdown.
-- Everything is generated in code: meshes, scenery, UI and all sounds except the `.ogg` files in
+- Everything is generated in code: meshes, scenery, UI and all sounds except the files in
   `assets/sounds/`. `scenes/main.tscn` only holds the `Main` node.
 - Typed GDScript, tabs, `##` doc comments on classes and non-obvious members, tuning values as
   named constants at the top of the file.
@@ -47,6 +47,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `super_stunt_test` | The same checks on Super Stunt, then each stunt driven from its respawn point |
 | `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin`, `--littleramp`, `--steppingstones`, `--superstunt` for those circuits |
 | `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
+| `cow_test` | The cow in front of each barn: standing on the ground, off the road, moos when hit but not in the replay |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
 | `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--race`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
@@ -233,6 +234,8 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `instant-replay.ogg` plays during the replay. A random `pwnedN.ogg` starts one second later (`Replay.LEAD_IN`), and the replay begins just early enough for the shouted,
   saturated word "PWNED" to land exactly on the impact; its time in each file is in `Sfx.PWNED_WORD`.
   Any new or edited file needs its value measured.
+- `_barn` puts a solid cow in front of each barn (`Scenery.farm_cows`), the herds are only visual. `Car.cow_hit` plays `moo.mp3`, live only:
+  `_start_replay` cuts it.
 - At the impact of the replay (never in the live crash) the car explodes and burns until the end. `Replay`
   steps `Explosion` itself, in real time; `Car.set_burnt` blackens the paint. `Replay.stop()` puts it all out.
 - While the announcer speaks, the replay is eased towards the audio clock. If there is too little

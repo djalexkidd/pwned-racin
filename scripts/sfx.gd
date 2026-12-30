@@ -1,11 +1,12 @@
 class_name Sfx
 extends Node
 ## Sound. Engine, tyres, wind and effects are synthesised at startup; the
-## instant replay jingle and the "pwned" shouts come from assets/sounds.
+## instant replay jingle, the "pwned" shouts and the moo come from assets/sounds.
 
 const RATE := 22050
 const REPLAY_JINGLE := preload("res://assets/sounds/instant-replay.ogg")
 const CREDIT := preload("res://assets/sounds/credit.ogg")
+const MOO := preload("res://assets/sounds/moo.mp3")
 ## The credit sound, a C, played as the first notes of Super Mario Bros. for the cheat code:
 ## when each note starts, in eighths, and its height in semitones above C.
 const CREDIT_TUNE: Array[Vector2i] = [
@@ -36,6 +37,7 @@ var _credit_tune: AudioStreamWAV # Built when first needed.
 var _jingle := AudioStreamPlayer.new()
 var _pwned := AudioStreamPlayer.new()
 var _blast := AudioStreamPlayer.new()
+var _moo := AudioStreamPlayer.new()
 var _streams := {}
 var _last_pwned := -1
 
@@ -62,9 +64,10 @@ func _ready() -> void:
 	_jingle.stream = REPLAY_JINGLE
 	_credit.stream = CREDIT
 	_blast.stream = _explosion_sound()
+	_moo.stream = MOO
 	_blast.volume_db = -9.0 # The word "PWNED" is shouted over it.
 	_credit.volume_db = 10.0 # The recording is very quiet.
-	for player: AudioStreamPlayer in [_engine, _skid, _wind, _effects, _credit, _jingle, _pwned, _blast]:
+	for player: AudioStreamPlayer in [_engine, _skid, _wind, _effects, _credit, _jingle, _pwned, _blast, _moo]:
 		add_child(player)
 	silence_car()
 
@@ -136,6 +139,16 @@ func play_pwned() -> void:
 ## Has its own player: it is long, and must stop with the replay.
 func play_explosion() -> void:
 	_blast.play()
+
+
+## Has its own player, as the crash sound starts at the same time. One hit makes several contacts.
+func play_moo() -> void:
+	if not _moo.playing:
+		_moo.play()
+
+
+func stop_moo() -> void:
+	_moo.stop()
 
 
 func stop_replay() -> void:

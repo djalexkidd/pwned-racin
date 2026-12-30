@@ -7,6 +7,7 @@ signal crashed(reason: String)
 signal stalled_out
 ## A gear was refused because the clutch pedal was not down.
 signal gears_ground
+signal cow_hit
 
 const WHEEL_RADIUS := 0.32
 const WHEEL_X := 0.78
@@ -75,6 +76,8 @@ const IMPACT_LIMIT := 7.5
 const TRAFFIC_IMPACT_LIMIT := 4.0
 ## Between two racing cars, head-on speed only: rubbing is part of racing.
 const CAR_IMPACT_LIMIT := 10.0
+## Enough to make a cow moo, far below a crash. Leaning on it is not a hit.
+const COW_IMPACT_LIMIT := 1.0
 
 var controls: Controls
 var settings: Settings
@@ -645,6 +648,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 				_crash("COLLISION")
 			continue
 		var impact := absf(velocity.dot(normal))
+		if impact > COW_IMPACT_LIMIT and collider != null and collider.has_meta(&"cow"):
+			cow_hit.emit()
 		# Scraping the underbody on a bump or in the loop is not a crash.
 		var limit := IMPACT_LIMIT if absf(normal.dot(state.transform.basis.y)) < 0.7 else LANDING_LIMIT + 3.0
 		if impact > limit:

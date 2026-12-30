@@ -9,6 +9,10 @@ const GREY := Color("a0a0a4")
 const DARK := Color("26262a")
 const YELLOW := Color("f0b010")
 const BLUE := Color("1848b0")
+## Where the cow of a farm stands, in front of the barn door.
+const FARM_COW := Vector3(1.5, 0, 10.5)
+## The same at the front corner, for the barn of the SUPER STUNT TRACK whose door is 3 m from the road.
+const FARM_COW_CORNER := Vector3(11, 0, 4)
 
 # Objects of the Hard Drivin' circuit at their place in the arcade game, as x, z.
 const HD_BARNS: Array[Vector2] = [Vector2(859, -93), Vector2(-660, -630), Vector2(-564, 72)]
@@ -51,6 +55,8 @@ const SS_COWS: Array[Vector2] = [Vector2(-40, 116.6), Vector2(-8, 127.9), Vector
 const SS_HIGH_COWS: Array[Vector2] = [Vector2(403.6, -301.8), Vector2(398.7, -306.9)]
 
 var track: Track
+## The cows in front of the barns: unlike those of the herds, they are solid and moo when hit.
+var farm_cows: Array[StaticBody3D] = []
 var _mesh := MeshBuilder.new()
 var _body := StaticBody3D.new()
 var _rng := RandomNumberGenerator.new()
@@ -167,7 +173,7 @@ func _super_stunt() -> void:
 	_house(Transform3D(Basis.IDENTITY, Vector3(9.1, 0, 108.1)))
 	_barn(Transform3D(Basis.IDENTITY, Vector3(-30.2, 0, 145)))
 	_reserved.append_array([Vector2(9, 108), Vector2(-30, 145)])
-	_barn(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(446, SuperStuntTrack.LOW_HEIGHT, -319)))
+	_barn(Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(446, SuperStuntTrack.LOW_HEIGHT, -319)), FARM_COW_CORNER)
 	for at in SS_COWS:
 		_cow(Vector3(at.x, 0, at.y))
 	for at in SS_HIGH_COWS:
@@ -358,7 +364,7 @@ func _gas_station(at: Transform3D) -> void:
 		_text(at * Transform3D(Basis(Vector3.UP, side * PI * 0.5), Vector3(-17 + side * 0.17, 8.4, 16)), "PWNED OIL", 1.15, RED)
 
 
-func _barn(at: Transform3D) -> void:
+func _barn(at: Transform3D, cow_at := FARM_COW) -> void:
 	_mesh.xform = at
 	_mesh.box(Vector3(0, 3, 0), Vector3(16, 6, 11), Color("9a3020"))
 	_gable(Vector3(0, 6, 0), Vector3(17, 4, 12.5), Color("6a6a72"), Color("9a3020"))
@@ -367,6 +373,7 @@ func _barn(at: Transform3D) -> void:
 	_mesh.cylinder(Vector3(-13, 11, 0), 2.7, 0.0, 2.2, 8, Color("70707a"))
 	_solid(at, Vector3(0, 5, 0), Vector3(16, 10, 11))
 	_solid(at, Vector3(-13, 5, 0), Vector3(4.4, 10, 4.4))
+	_farm_cow(at * Transform3D(Basis(Vector3.UP, 1.2), cow_at))
 
 
 ## Small shop with a coloured fascia, facing +Z.
@@ -555,7 +562,29 @@ func _is_free(at: Vector3, margin: float) -> bool:
 func _cow(at: Vector3, anywhere := false) -> void:
 	if not anywhere and not _is_free(at, 9.0):
 		return
-	_mesh.xform = Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), at)
+	_cow_model(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), at))
+
+
+## Has its own body, for `Car` to recognise it.
+func _farm_cow(at: Transform3D) -> void:
+	_cow_model(at)
+	var cow := StaticBody3D.new()
+	cow.set_meta(&"surface", &"structure")
+	cow.set_meta(&"cow", true)
+	cow.transform = at
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.84, 1.6, 2.5)
+	shape.shape = box
+	shape.position = Vector3(0, 0.8, -0.3)
+	cow.add_child(shape)
+	add_child(cow)
+	farm_cows.append(cow)
+
+
+## The head is at -Z.
+func _cow_model(at: Transform3D) -> void:
+	_mesh.xform = at
 	_mesh.box(Vector3(0, 1.05, 0), Vector3(0.8, 0.8, 1.8), Color("f0f0ec"))
 	_mesh.box(Vector3(0, 1.2, 0.3), Vector3(0.84, 0.52, 0.6), DARK)
 	_mesh.box(Vector3(0, 1.4, -1.15), Vector3(0.45, 0.45, 0.7), DARK)
