@@ -415,7 +415,7 @@ func _start_replay() -> void:
 	replay.start(sfx.choose_pwned())
 
 
-## The announcer, started with the replay by `voice_cue`, says "PWNED" right now.
+## The announcer, started earlier by `voice_cue`, says "PWNED" right now.
 func _on_replay_impact() -> void:
 	sfx.play("crash", -8.0) # Quieter than the live crash, to hear the word.
 	sfx.play_explosion()

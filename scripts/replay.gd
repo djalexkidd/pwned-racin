@@ -4,14 +4,16 @@ extends Node
 ## trackside camera, with slow motion at the moment of the crash. The car then
 ## explodes and burns until the end.
 
-## Sent when the replay starts: the announcer speaks from its first picture.
+## Sent `voice_lead` seconds before the impact, in real time.
 signal voice_cue
 signal impact
 signal finished
 
 const FRAME := 1.0 / 60.0
 ## Footage kept before the crash: enough for the longest announcement.
-const BEFORE := 4.0
+const BEFORE := 5.0
+## What is shown before the announcer starts, in real time.
+const LEAD_IN := 1.0
 const AFTER := 1.3
 const SLOW_FROM := 0.3
 const SLOW_RATE := 0.35
@@ -32,6 +34,8 @@ var _crash_index := -1
 var _time := 0.0
 var _crash_time := 0.0
 var _hold := 0.0
+var _voice_lead := 0.0
+var _voice_sent := false
 var _freeze := 0.0 # Time left on the first frame.
 var _impact_sent := false
 var _side := Vector3.RIGHT
@@ -81,16 +85,19 @@ func has_enough_after() -> bool:
 
 
 ## `voice_lead` is how long the announcer speaks before the word "PWNED". The
-## replay starts that long before the impact, in real time.
+## replay starts `LEAD_IN` earlier, in real time.
 func start(voice_lead := 0.0) -> void:
 	_put_out()
 	playing = not _frames.is_empty()
 	_hold = 0.0
 	_impact_sent = false
+	_voice_sent = false
+	_voice_lead = voice_lead
 	_crash_time = maxi(_crash_index, 0) * FRAME
 	# The end of the announcement plays over the slow motion.
-	var slow_part := minf(voice_lead * SLOW_RATE, SLOW_FROM)
-	_time = maxf(_crash_time - slow_part - (voice_lead - slow_part / SLOW_RATE), 0.0)
+	var shown_before := voice_lead + LEAD_IN
+	var slow_part := minf(shown_before * SLOW_RATE, SLOW_FROM)
+	_time = maxf(_crash_time - slow_part - (shown_before - slow_part / SLOW_RATE), 0.0)
 	# A crash right after a respawn leaves little to show before the impact:
 	# hold the first frame for as long as the announcer needs.
 	_freeze = 0.0
@@ -101,7 +108,6 @@ func start(voice_lead := 0.0) -> void:
 	_choose_side()
 	_focus = _frames[_first_shown()].car.origin
 	advance(0.0)
-	voice_cue.emit()
 
 
 func stop() -> void:
@@ -135,6 +141,9 @@ func time_to_impact() -> float:
 
 func advance(delta: float) -> void:
 	_step_time(delta)
+	if not _voice_sent and time_to_impact() <= _voice_lead:
+		_voice_sent = true
+		voice_cue.emit()
 	if not _impact_sent and _time >= _crash_time:
 		_impact_sent = true
 		_explode()

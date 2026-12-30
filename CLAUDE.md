@@ -230,7 +230,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 
 - Crash -> `CRASHED` (1.3 s still recorded, driver view with a cracked windshield, no text) -> `REPLAY` -> respawn with the engine off. The clock is
   stopped from the crash to the end of the replay.
-- `instant-replay.ogg` plays during the replay. A random `pwnedN.ogg` starts with it, and the replay begins just early enough for the shouted,
+- `instant-replay.ogg` plays during the replay. A random `pwnedN.ogg` starts one second later (`Replay.LEAD_IN`), and the replay begins just early enough for the shouted,
   saturated word "PWNED" to land exactly on the impact; its time in each file is in `Sfx.PWNED_WORD`.
   Any new or edited file needs its value measured.
 - At the impact of the replay (never in the live crash) the car explodes and burns until the end. `Replay`
