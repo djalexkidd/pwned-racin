@@ -1,7 +1,8 @@
 class_name TransmissionScreen
 extends Control
 ## "Choose transmission type" screen shown before a race, after the original
-## arcade screen. Steering picks AUTO or STICK, up and down pick the circuit. Sits behind the dashboard.
+## arcade screen. Steering picks AUTO or STICK, up and down pick the circuit, one button its direction.
+## Sits behind the dashboard.
 
 const SERIF := Hud.SERIF
 const PIXEL := Hud.PIXEL
@@ -18,6 +19,7 @@ const ARROW_REACH := 0.6
 const IDLE := Color("1c6b2c")
 const YELLOW := Color("ffff20")
 const CYAN := Color("20f0f0")
+const RED := Color("ff4030")
 const LINK := Color("209890")
 const LETTER := Color("2030e0")
 const RIM := Color("4a28c8")
@@ -26,7 +28,7 @@ const SKIN := Color("a8704c")
 const SKIN_DARK := Color("7c4c30")
 
 var stick := false
-## One of Circuits.IDS.
+## One of Circuits.all().
 var circuit := Circuits.PWNED
 var steer := 0.0
 ## Gear the H-pattern lever is in, 0 for neutral, -1 for reverse.
@@ -35,6 +37,8 @@ var lever_gear := 0
 var has_lever := false
 var time_left := 0.0
 var key_name := "ENTER"
+## Button that turns the circuit around.
+var reverse_name := "R"
 
 # Network games only.
 var title := TITLE
@@ -114,6 +118,8 @@ func _draw() -> void:
 	_gate(STICK_X if stick else AUTO_X)
 	_circuit()
 	_steering_wheel()
+	if not circuit_locked:
+		_text(PIXEL, Vector2(330, 261), reverse_name + ": REVERSE", 8, CYAN)
 	_text(PIXEL, Vector2(330, 274), "STEER TO CHOOSE", 8, CYAN)
 	_text(PIXEL, Vector2(330, 287), "KEY: " + key_name, 8, CYAN)
 	if address != "":
@@ -137,13 +143,17 @@ func _players() -> void:
 func _circuit() -> void:
 	var x := (AUTO_X + STICK_X) * 0.5
 	draw_set_transform(_origin, 0.0, Vector2(_ratio, _ratio))
-	draw_rect(Rect2(x - 104, 136, 208, 28), Color.WHITE, false, 1.2)
+	var backwards := Circuits.is_reverse(circuit)
+	draw_rect(Rect2(x - 104, 136, 208, 28), RED if backwards else Color.WHITE, false, 1.2)
 	for side: float in ([] if circuit_locked else [-1.0, 1.0]): # Up and down arrows.
 		var tip := Vector2(x, 150 + side * 25)
 		draw_colored_polygon([tip, tip + Vector2(-8, -side * 7), tip + Vector2(8, -side * 7)], YELLOW)
-	_text(PIXEL, Vector2(x, 119), "CIRCUIT OF THE HOST" if circuit_locked else "CIRCUIT", 8, CYAN)
+	var label := "REVERSE" if backwards else "CIRCUIT"
+	if circuit_locked:
+		label = "REVERSE CIRCUIT OF THE HOST" if backwards else "CIRCUIT OF THE HOST"
+	_text(PIXEL, Vector2(x, 119), label, 8, RED if backwards else CYAN)
 	_text(PIXEL, Vector2(x, 186), details, 7, CYAN)
-	_text(SERIF, Vector2(x, 157), Circuits.TITLES[circuit], 20, Color.WHITE)
+	_text(SERIF, Vector2(x, 157), Circuits.TITLES[Circuits.base(circuit)], 20, Color.WHITE)
 
 
 func _text(font: Font, at: Vector2, text: String, font_size: float, color: Color) -> void:

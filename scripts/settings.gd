@@ -12,7 +12,7 @@ const STICK_RANGE := Vector2(0.5, 2.0)
 const FRAME_RATE_NAMES: Array[String] = ["MODERN", "ARCADE 1989", "MEGA DRIVE"]
 
 var automatic := true
-## Circuit chosen for the last race, one of Circuits.IDS.
+## Circuit chosen for the last race, one of Circuits.all().
 var circuit := Circuits.PWNED
 var metric := true
 ## Force feedback strength, 0 to 1.
@@ -54,6 +54,12 @@ var best_races := {
 var persistent := true
 
 
+func _init() -> void:
+	for id in Circuits.IDS: # The same times to beat in the reverse direction.
+		best_laps[Circuits.turned(id)] = best_laps[id]
+		best_races[Circuits.turned(id)] = 0.0
+
+
 func load_from_disk() -> void:
 	if not persistent:
 		return
@@ -80,9 +86,9 @@ func load_from_disk() -> void:
 	net_difficulty = clampi(file.get_value("network", "net_difficulty", net_difficulty), 1, Rivals.LEVELS)
 	net_address = str(file.get_value("network", "net_address", net_address))
 	circuit = str(file.get_value("options", "circuit", circuit))
-	if circuit not in Circuits.IDS:
+	if not Circuits.exists(circuit):
 		circuit = Circuits.PWNED
-	for id in Circuits.IDS:
+	for id in Circuits.all():
 		best_laps[id] = float(file.get_value("records", _record_key(id, "best_lap"), best_laps[id]))
 		best_races[id] = float(file.get_value("records", _record_key(id, "best_race"), best_races[id]))
 
@@ -96,7 +102,7 @@ func save_to_disk() -> void:
 		file.set_value("options", key, get(key))
 	for key: String in ["player_name", "car_color", "net_race", "net_minutes", "net_bots", "net_difficulty", "net_address"]:
 		file.set_value("network", key, get(key))
-	for id in Circuits.IDS:
+	for id in Circuits.all():
 		file.set_value("records", _record_key(id, "best_lap"), best_laps[id])
 		file.set_value("records", _record_key(id, "best_race"), best_races[id])
 	file.save(PATH)

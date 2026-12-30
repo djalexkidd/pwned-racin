@@ -19,7 +19,7 @@ Requires Godot 4.8. The force feedback wheel works on Linux and, experimentally,
 | Ignition key (after stalling) | Enter button inside the red dial | Enter | A |
 | Handbrake | Square | Space | X |
 | Driver / chase view | Triangle | C | Y |
-| Back on the road | Share | R | Back |
+| Back on the road; REVERSE when choosing a circuit | Share | R | Select / Back |
 | Pause | Options | Esc | Start |
 | Menus, skip replay | D-pad, Cross, Circle | Arrows, Enter, Backspace | D-pad, A, B |
 
@@ -32,7 +32,8 @@ On the SideWinder wheel, which has two pedals and no D-pad:
 | A, B, C (right) | Ignition key, back on the road, pause | OK, back, back |
 
 Before each race, choose the transmission by steering left or right and the circuit with up / down
-(D-pad on the wheel), then turn the key (10 seconds).
+(D-pad on the wheel), then turn the key (10 seconds). The button that puts the car back on the road (R, Share, Select / Back, or B on the
+SideWinder) turns the circuit around: see REVERSE below.
 
 **AUTO - NO CLUTCH** shifts by itself; hold the brake at a standstill to reverse. With the
 H-shifter, put the lever in any of the four gears (D), no clutch needed; the middle is neutral.
@@ -97,11 +98,15 @@ type the address instead. Over the Internet, the host must forward port 19890.
 - **STEPPING STONES** (3.9 km): the second circuit of *Stunt Car Racer*, up to 98 m above the ground: a jump, a climb with
   a pit at its top, then four 68 m gaps in a row. No traffic either.
 
+**REVERSE** drives any of them the other way round, in every mode, with its own records and halls of fame. The roads are the same, but for the edges
+of three jumps of STEPPING STONES, raised by less than a metre, and the split loop of SUPER STUNT, whose edge to land on is flared on the other half:
+without that they could not be crossed. On HARD DRIVIN' the choice comes right after the start: STUNT TRACK on the left, SPEED TRACK on the right.
+
 ## Hall of fame
 
-Each circuit has its own AUTO and STICK tables. Finishing a time trial with one of the ten best times earns a place.
+Each circuit has its own AUTO and STICK tables, and others in REVERSE. Finishing a time trial with one of the ten best times earns a place.
 Turn the wheel to pick each of the three initials, then press the red dial or the throttle.
-Circle erases. The tables are then shown, before returning to the main menu, where HALL OF FAME opens them again (left / right changes circuit). Tables are saved in `hall_of_fame.cfg` in Godot's user data folder.
+Circle erases. The tables are then shown, before returning to the main menu, where HALL OF FAME opens them again (left / right changes circuit, the REVERSE button its direction). Tables are saved in `hall_of_fame.cfg` in Godot's user data folder.
 
 ## Driving tips
 
@@ -114,6 +119,8 @@ Circle erases. The tables are then shown, before returning to the main menu, whe
   110 mph (177 km/h) or more: stay flat out.
 - Stepping Stones: 90 to 105 mph (145 to 170 km/h) at the top of the climb, then hold 100 to 115 mph (160 to 185 km/h)
   over the four gaps, without lifting between them.
+- In REVERSE: 70 mph (110 to 120 km/h) for the jump of Super Stunt and 65 to 85 mph (105 to 140 km/h) at the foot of its launch hill. On Little Ramp,
+  slow down before the top of the hill, then at least 115 mph (185 km/h) for both jumps. On Stepping Stones, 103 to 115 mph (165 to 185 km/h) for the four gaps.
 
 ## Code
 

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Sends the car over the jump and through the loop at fixed speeds with the
 ## wheel held straight (steered in the corkscrew and the tunnel), and prints whether it survives.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/stunt_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/stunt_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--reverse]
 
 var main: Main
 var hands_off := { steer = 0.0, throttle = 0.0, brake = 0.0 }
@@ -20,6 +20,8 @@ func _initialize() -> void:
 		main.settings.circuit = Circuits.AUTOCROSS
 	if OS.get_cmdline_user_args().has("--superstunt"):
 		main.settings.circuit = Circuits.SUPER_STUNT
+	if OS.get_cmdline_user_args().has("--reverse"):
+		main.settings.circuit = Circuits.turned(main.settings.circuit)
 	root.add_child(main)
 	_run()
 
@@ -32,19 +34,19 @@ func _run() -> void:
 		vehicle.lane = 1.0
 		vehicle.cruise = 0.0
 		vehicle.solid = false
-	if main.track.id == Circuits.HARD_DRIVIN:
+	if Circuits.base(main.track.id) == Circuits.HARD_DRIVIN:
 		await _hard_drivin()
 		quit()
 		return
-	if main.track.id == Circuits.LITTLE_RAMP:
+	if Circuits.base(main.track.id) == Circuits.LITTLE_RAMP:
 		await _little_ramp()
 		quit()
 		return
-	if main.track.id == Circuits.STEPPING_STONES:
+	if Circuits.base(main.track.id) == Circuits.STEPPING_STONES:
 		await _stepping_stones()
 		quit()
 		return
-	if main.track.id == Circuits.SUPER_STUNT:
+	if Circuits.base(main.track.id) == Circuits.SUPER_STUNT:
 		await _super_stunt()
 		quit()
 		return

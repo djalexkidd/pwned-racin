@@ -39,7 +39,7 @@ func items(page: String) -> Array[String]:
 			var out: Array[String] = []
 			for game: Dictionary in net.games.values():
 				var state := "%d/%d" % [game.players, Network.MAX_CARS] if game.open else "CLOSED"
-				out.append("%s - %s - %s - %s" % [game.name, "RACE" if game.race else "TIME TRIAL", Circuits.TITLES[game.circuit], state])
+				out.append("%s - %s - %s - %s" % [game.name, "RACE" if game.race else "TIME TRIAL", Circuits.title(game.circuit), state])
 			if out.is_empty():
 				out.append("SEARCHING...")
 			out.append_array(["ENTER IP ADDRESS", "BACK"])

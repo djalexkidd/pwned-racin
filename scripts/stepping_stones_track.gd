@@ -12,6 +12,7 @@ const STEADINESS := 4.0
 const HOP_PACE := 45.0
 const SUMMIT_PACE := 44.0
 const STONES_PACE := 48.5
+const REVERSE_SUMMIT_PACE := 47.0
 
 ## The gaps, as (piece, joint) of the original on both sides.
 const EDGES: Array[Vector4i] = [
@@ -20,8 +21,8 @@ const EDGES: Array[Vector4i] = [
 ]
 
 
-func _init() -> void:
-	super()
+func _init(backwards := false) -> void:
+	super(backwards)
 	id = Circuits.STEPPING_STONES
 	start_time = 80.0
 	air_gravity = STONES_GRAVITY
@@ -62,4 +63,30 @@ func _set_landmarks() -> void:
 	signs = {
 		gaps[0].x - 110.0: "JUMP\n85 MPH +", _at_piece(2): "PIT AHEAD\n100 MPH",
 		_at_piece(14): "4 JUMPS\n110 MPH",
+	}
+
+
+func _reverse_ramps() -> Dictionary:
+	return { 0: 0.9, 1: 0.9, 5: 0.65 }
+
+
+## The high hill, the four stones, the summit, then the small jump just before the finish.
+func _set_reverse_landmarks() -> void:
+	checkpoints = [gaps[3].y + 130.0, gaps[4].y + 500.0]
+	extensions = [29.0, 18.0, 38.0]
+	respawn_zones = [
+		Vector2(gaps[0].x - 420.0, gaps[3].y + 100.0),
+		Vector2(gaps[4].x - 420.0, gaps[4].y + 400.0),
+		Vector2(gaps[5].x - 420.0, gaps[5].y + 60.0),
+	]
+	pace_zones = [
+		Vector3(gaps[0].x - 250.0, gaps[3].y + 70.0, STONES_PACE),
+		Vector3(gaps[4].x - 300.0, gaps[4].y, REVERSE_SUMMIT_PACE),
+		Vector3(gaps[5].x - 200.0, gaps[5].y, REVERSE_SUMMIT_PACE),
+	]
+	hop_zones = [Vector2(gaps[0].x - 60.0, gaps[3].y + 30.0)]
+	speed_zones = [Vector3(gaps[4].y + 20.0, gaps[4].y + 420.0, 34.0)]
+	signs = {
+		gaps[0].x - 190.0: "4 JUMPS\n110 MPH", gaps[4].x - 150.0: "PIT AHEAD\n100 MPH",
+		gaps[5].x - 150.0: "JUMP\n100 MPH +",
 	}

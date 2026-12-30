@@ -23,6 +23,8 @@ const WALLS: Array[Color] = [Color("e4e4e4"), Color("a03434")]
 const DROP := Color("141418") ## The steep faces of the gaps, black as in the original.
 ## Share of the grip the computer uses in the banked turns.
 const BANK_GRIP := 0.55
+## Length of the ramps of the reverse direction, in samples.
+const RAMP_SAMPLES := 12
 
 ## Distances along the lap where the car takes off and where the road starts again.
 var gaps: Array[Vector2] = []
@@ -30,8 +32,8 @@ var gaps: Array[Vector2] = []
 var signs := {}
 
 
-func _init() -> void:
-	super()
+func _init(backwards := false) -> void:
+	super(backwards)
 	aerial_center = Vector3(0, 0, 90)
 	aerial_distance = 1500.0
 	view_distance = 3200.0
@@ -47,6 +49,25 @@ func _joints() -> Array[float]:
 ## Joints on both sides of each gap: the edge the car leaves from, the one it lands on.
 func _gap_joints() -> Array[Vector2i]:
 	return []
+
+
+## Edges to raise in the reverse direction, as gap number to metres: the car would take off from a flat road
+## there, and never reach the other side.
+func _reverse_ramps() -> Dictionary:
+	return {}
+
+
+func _own_fields() -> Array[StringName]:
+	return [&"gaps", &"signs"]
+
+
+func _turn_laps() -> void:
+	_flip_lap()
+	var turned: Array[Vector2] = []
+	for gap in gaps:
+		turned.push_front(_flip_span(gap))
+	gaps = turned
+	_set_reverse_landmarks()
 
 
 func corner_speed(s: float, skill: float) -> float:
@@ -75,6 +96,13 @@ func _build_centreline() -> void:
 		landings.append(gap.y * SUBDIVISIONS)
 	for channel in stride:
 		channels[channel] = _smooth(channels[channel], REACH, lips + landings if channel in [1, 2] else PackedInt32Array())
+	if reversed:
+		var raised := _reverse_ramps()
+		for gap: int in raised:
+			for k in RAMP_SAMPLES:
+				var share := 1.0 - float(k) / RAMP_SAMPLES
+				for channel: int in [1, 2]:
+					channels[channel][landings[gap] + k] += raised[gap] * share * share
 
 	count = channels[0].size()
 	var points := PackedVector3Array()
@@ -149,6 +177,10 @@ func _pit(mesh: MeshBuilder, gap: Vector2i) -> void:
 		wall_color = _wall_at(joint * SUBDIVISIONS)
 		var a := _pit_edges(joint)
 		var b := _pit_edges(joint + 1)
+		if joint + 1 == gap.y and reversed: # Up to the edge, which may be raised.
+			var i := gap.y * SUBDIVISIONS
+			var out := rights[i] * (half_widths[i] + SHOULDER)
+			b = PackedVector3Array([positions[i] - out, positions[i] + out])
 		_skirt(mesh, a[0], b[0], false)
 		_skirt(mesh, a[1], b[1], true)
 		if absf(a[0].y - b[0].y) > 5.0:

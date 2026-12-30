@@ -166,7 +166,7 @@ func _point(x: float, y: float) -> Vector2:
 
 func _draw_entry() -> void:
 	_text(SERIF, 640, 90, "ENTER YOUR INITIALS", 68, YELLOW)
-	_text(PIXEL, 640, 150, "%s  %s  RANK %d" % [Circuits.TITLES[circuit], "AUTO" if automatic else "STICK", rank + 1], 24, GREEN)
+	_text(PIXEL, 640, 150, "%s  %s  RANK %d" % [Circuits.title(circuit), "AUTO" if automatic else "STICK", rank + 1], 24, GREEN)
 	_text(PIXEL, 640, 200, "TIME %s   SCORE %d" % [Hud.format_time(time), score], 24, Color.WHITE)
 	for i in INITIALS:
 		var x := 640.0 + (i - 1) * 170.0
@@ -189,7 +189,7 @@ func _draw_entry() -> void:
 
 func _draw_tables() -> void:
 	_text(SERIF, 640, 66, "HALL OF FAME", 64, YELLOW)
-	_text(PIXEL, 640, 100, "<  %s  >" % Circuits.TITLES[circuit], 22, CYAN)
+	_text(PIXEL, 640, 100, "<  %s  >" % Circuits.title(circuit), 22, CYAN)
 	_draw_table(330, "AUTO", "NO CLUTCH", true)
 	_draw_table(950, "STICK", "MUST USE CLUTCH", false)
 	draw_line(_point(640, 125), _point(640, 640), DIM, 2.0 * _unit)

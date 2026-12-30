@@ -23,13 +23,13 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await physics_frame
-	for id in Circuits.IDS:
+	for id in Circuits.all():
 		main.settings.circuit = id
 		main.start_race()
 		main._set_state(Main.State.RACING)
 		await _ticks(5)
 		var cows := main.scenery.farm_cows
-		_check("%s: %d farm cows" % [id, cows.size()], main.track.id == id and cows.size() == BARNS[id])
+		_check("%s: %d farm cows" % [id, cows.size()], main.track.id == id and cows.size() == BARNS[Circuits.base(id)])
 		for cow in cows:
 			_check_place(id, cow)
 			await _hit(id, cow, 3.0, false)

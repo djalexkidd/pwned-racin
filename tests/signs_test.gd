@@ -25,7 +25,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await physics_frame
 	var seen := {}
-	for id in Circuits.IDS:
+	for id in Circuits.all():
 		main.load_circuit(id) # In the unit left by the previous circuit.
 		for i in 2:
 			var boards := main.scenery._boards

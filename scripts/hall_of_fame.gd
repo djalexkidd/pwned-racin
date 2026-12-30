@@ -13,7 +13,7 @@ var tables := {}
 
 
 func _init() -> void:
-	for circuit in Circuits.IDS:
+	for circuit in Circuits.all():
 		for automatic: bool in [true, false]:
 			tables[key_for(circuit, automatic)] = []
 

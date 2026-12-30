@@ -38,6 +38,9 @@ const HD_LEFT_CURVES: Array[Vector3] = [
 	Vector3(-789.4, 0, -506.8), Vector3(-566, 0, -627.8), Vector3(-839, 0, -406.8), Vector3(-293.3, 0, -562.9),
 	Vector3(-803, 0, -83.3), Vector3(-171.5, 0, 363.4), Vector3(-496.5, 0, 9), Vector3(-591.4, 0, 476.2),
 ]
+## Bend from which a road counts as a curve for its signs, and how far before it they stand.
+const CURVE := 0.004
+const CURVE_NOTICE := 30.0
 
 # Objects of the AUTOCROSS TRACK: x, z and heading in degrees.
 const AX_BALES: Array[Vector3] = [
@@ -86,7 +89,7 @@ func _init(on_track: Track) -> void:
 func _ready() -> void:
 	_body.set_meta(&"surface", &"structure")
 	add_child(_body)
-	match track.id:
+	match Circuits.base(track.id):
 		Circuits.HARD_DRIVIN:
 			_hard_drivin()
 		Circuits.LITTLE_RAMP, Circuits.STEPPING_STONES:
@@ -136,12 +139,19 @@ func _hard_drivin() -> void:
 		_cow(Vector3(at.x - 4.0, 0, at.y + 7.0))
 	_railway()
 	# The speed track flies over the finish line: its sign stands before the bridge.
-	_gate(track.length - 24.0, "FINISH", Color("202024"))
-	_gate(track.start_distance, "START", Color("202024"))
 	_street_lamps([45.0, 95.0, 145.0, 220.0])
 	var fork: float = (track as HardDrivinTrack).fork
-	_board(fork - 60.0, -1.0, "SPEED TRACK\nSTRAIGHT ON", BLUE, Color.WHITE)
-	_board(fork - 60.0, 1.0, "STUNT TRACK\nTURN RIGHT", RED, Color.WHITE)
+	if track.reversed:
+		_gate(0.0, "FINISH", Color("202024"))
+		_gate(track.start_distance + 24.0, "START", Color("202024"))
+		# The fork is right after the start line: signs before it are too late, for the first lap.
+		_board(fork + 12.0, 1.0, "SPEED TRACK\nKEEP RIGHT", BLUE, Color.WHITE)
+		_board(fork + 12.0, -1.0, "STUNT TRACK\nKEEP LEFT", RED, Color.WHITE)
+	else:
+		_gate(track.length - 24.0, "FINISH", Color("202024"))
+		_gate(track.start_distance, "START", Color("202024"))
+		_board(fork - 60.0, -1.0, "SPEED TRACK\nSTRAIGHT ON", BLUE, Color.WHITE)
+		_board(fork - 60.0, 1.0, "STUNT TRACK\nTURN RIGHT", RED, Color.WHITE)
 	for route in track.route_count():
 		track.use_route(route)
 		_signs()
@@ -442,9 +452,12 @@ func _rails(center: Vector2, along: Vector2, reach: float) -> Transform3D:
 	return frame
 
 
+## Distances are those of the normal direction: the lamps stay where they are in the other one.
 func _street_lamps(distances: Array[float]) -> void:
 	for s in distances:
-		var frame := track.frame_at(s)
+		var frame := track.frame_at(track.other_way(s) if track.reversed else s)
+		if track.reversed:
+			frame = frame.rotated_local(Vector3.UP, PI)
 		_mesh.xform = frame.translated_local(Vector3(-8.6, 0, 0))
 		_mesh.box(Vector3(0, 3.6, 0), Vector3(0.2, 7.2, 0.2), GREY)
 		_mesh.box(Vector3(1.4, 7.2, 0), Vector3(2.8, 0.14, 0.14), GREY)
@@ -475,7 +488,7 @@ func _signs() -> void:
 		_board(track.loop_start - 105.0, 1.0, track.loop_advice, RED, Color.WHITE)
 	var arcade := track as HardDrivinTrack
 	if arcade != null and arcade.dropoff_start >= 0.0:
-		_board(arcade.dropoff_start - 45.0, 1.0, "DROP-OFF\nSLOW 30", YELLOW, Color.BLACK)
+		_board(arcade.dropoff_start - 45.0, 1.0, "BLIND CREST\nSLOW 40" if track.reversed else "DROP-OFF\nSLOW 30", YELLOW, Color.BLACK)
 		_board(track.bridge_start - 60.0, 1.0, "OPEN BRIDGE\n50 MPH", RED, Color.WHITE)
 	# Chevrons on the outside of the tight, unbanked corners.
 	for s in range(0, int(track.length), 14):
@@ -512,19 +525,48 @@ func _curve_signs() -> void:
 			# Signs of the shared road are placed once, with the first route.
 			if best > 400.0 or track.flags[found] & Track.NO_ROAD:
 				continue
-			var frame := track.frame_at(track.distances[found]).translated_local(Vector3(side * reach, 0, 0))
-			_mesh.xform = frame
-			_mesh.box(Vector3(0, 0.9, 0), Vector3(0.12, 1.8, 0.12), GREY)
-			_mesh.xform = frame.translated_local(Vector3(0, 2.6, 0)).rotated_local(Vector3.BACK, PI * 0.25)
-			_mesh.box(Vector3.ZERO, Vector3(1.5, 1.5, 0.08), YELLOW)
-			_mesh.xform = frame.translated_local(Vector3(0, 2.6, 0.05))
-			var turn := 1.0 if right else -1.0
-			_mesh.box(Vector3(-turn * 0.25, -0.2, 0), Vector3(0.18, 0.8, 0.02), Color.BLACK)
-			_mesh.box(Vector3(0, 0.2, 0), Vector3(0.6, 0.18, 0.02), Color.BLACK)
-			var tip := [Vector3(turn * 0.6, 0.2, 0.01), Vector3(turn * 0.25, 0.5, 0.01), Vector3(turn * 0.25, -0.1, 0.01)]
-			if not right:
-				tip.reverse()
-			_mesh.tri(tip[0], tip[1], tip[2], Color.BLACK)
+			if track.reversed:
+				_reverse_curve_sign(track.distances[found])
+				continue
+			_curve_sign(track.frame_at(track.distances[found]).translated_local(Vector3(side * reach, 0, 0)), right)
+
+
+func _curve_sign(frame: Transform3D, right: bool) -> void:
+	_mesh.xform = frame
+	_mesh.box(Vector3(0, 0.9, 0), Vector3(0.12, 1.8, 0.12), GREY)
+	_mesh.xform = frame.translated_local(Vector3(0, 2.6, 0)).rotated_local(Vector3.BACK, PI * 0.25)
+	_mesh.box(Vector3.ZERO, Vector3(1.5, 1.5, 0.08), YELLOW)
+	_mesh.xform = frame.translated_local(Vector3(0, 2.6, 0.05))
+	var turn := 1.0 if right else -1.0
+	_mesh.box(Vector3(-turn * 0.25, -0.2, 0), Vector3(0.18, 0.8, 0.02), Color.BLACK)
+	_mesh.box(Vector3(0, 0.2, 0), Vector3(0.6, 0.18, 0.02), Color.BLACK)
+	var tip := [Vector3(turn * 0.6, 0.2, 0.01), Vector3(turn * 0.25, 0.5, 0.01), Vector3(turn * 0.25, -0.1, 0.01)]
+	if not right:
+		tip.reverse()
+	_mesh.tri(tip[0], tip[1], tip[2], Color.BLACK)
+
+
+## A sign stands before its curve: in the reverse direction, at the other end of it. The curve is the
+## first one met going back from where the sign is in the normal direction.
+func _reverse_curve_sign(from: float) -> void:
+	var s := from
+	while absf(track.curvature_at(s)) < CURVE:
+		s -= 4.0
+		if from - s > 250.0:
+			return
+	var right := track.curvature_at(s) > 0.0
+	while absf(track.curvature_at(s)) >= CURVE and from - s < 900.0:
+		s -= 4.0
+	s -= CURVE_NOTICE
+	var best := Transform3D.IDENTITY
+	var clearance := 0.0
+	for side: float in [1.0, -1.0]: # Not on another road.
+		var frame := track.frame_at(s).translated_local(Vector3(side * (track.half_widths[track.index_at(s)] + 2.2), 0, 0))
+		var free := track.distance_to_road(frame.origin)
+		if free > clearance + 0.5:
+			clearance = free
+			best = frame
+	_curve_sign(best, right)
 
 
 ## Carries a post beside a raised road down to the ground.

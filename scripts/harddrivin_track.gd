@@ -67,8 +67,8 @@ var _overlaps: Array[PackedFloat32Array] = []
 var _road_points := PackedVector2Array()
 
 
-func _init() -> void:
-	super()
+func _init(backwards := false) -> void:
+	super(backwards)
 	id = Circuits.HARD_DRIVIN
 	start_time = 95.0
 	aerial_center = Vector3(0, 0, 40)
@@ -238,17 +238,56 @@ func _set_landmarks(which: Route) -> void:
 	bank_end = _distance_of(Vector2(-514.65, 615.12))
 	checkpoints = [_distance_of(STUNT_CHECKPOINT)]
 	extensions = [55.0, 50.0]
-	respawn_zones = [
+	respawn_zones = _stunt_zones()
+	speed_zones = [
+		Vector3(fork, fork + 60.0, 25.0), # Turns right over the crest of the hill.
+		Vector3(dropoff_start - 5.0, dropoff_end - 15.0, 14.0),
+		Vector3(bridge_start, bridge_center + 45.0, 22.0),
+	]
+
+
+func _stunt_zones() -> Array[Vector2]:
+	return [
 		Vector2(dropoff_start - 60.0, dropoff_end + 10.0),
 		Vector2(bridge_start - 90.0, bridge_end + 10.0),
 		Vector2(loop_start - 100.0, loop_end + 15.0),
 		Vector2(jump_start - 55.0, jump_end + 20.0),
 		Vector2(bank_start - 15.0, bank_end + 5.0),
 	]
+
+
+func _own_fields() -> Array[StringName]:
+	return [&"dropoff_start", &"dropoff_end", &"_routes"]
+
+
+## The routes now part where they used to merge, just after the start.
+func _turn_laps() -> void:
+	_routes = _routes.duplicate()
+	for which in Route.size():
+		use_route(which)
+		_flip_lap()
+		_flip_pair(&"dropoff_start", &"dropoff_end")
+		_set_reverse_landmarks()
+		_routes[which] = {}
+		_store_route(which)
+	use_route(Route.SPEED)
+	var i := 0
+	while positions[i].distance_to(_routes[Route.STUNT].positions[i]) < 0.5:
+		i += 1
+	fork = distances[i]
+
+
+func _set_reverse_landmarks() -> void:
+	if route == Route.SPEED:
+		checkpoints = [other_way(_other_way.checkpoints[0])]
+		extensions = [68.0, 50.0]
+		return
+	checkpoints = [loop_end + 60.0]
+	extensions = [55.0, 50.0]
+	respawn_zones = _stunt_zones()
 	speed_zones = [
-		Vector3(fork, fork + 60.0, 25.0), # Turns right over the crest of the hill.
-		Vector3(dropoff_start - 5.0, dropoff_end - 15.0, 14.0),
-		Vector3(bridge_start, bridge_center + 45.0, 22.0),
+		Vector3(bridge_start - 20.0, bridge_end, 22.0),
+		Vector3(dropoff_start - 20.0, dropoff_end + 110.0, 17.0), # A climb, with a turn just after the crest.
 	]
 
 

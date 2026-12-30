@@ -2,6 +2,10 @@ class_name Autopilot
 extends RefCounted
 ## Simple driver used by the title screen demo and by the automated tests.
 
+## How far ahead to aim over a series of jumps. Any closer, each landing amplifies the corrections made
+## before the last flight, until the car leaves the road.
+const HOP_REACH := 80.0
+
 var track: Track
 var car: Car
 var traffic: Traffic
@@ -68,6 +72,8 @@ func drive(delta: float) -> Dictionary:
 	var reach := clampf(5.0 + speed * 0.42, 6.0, 26.0)
 	if in_loop or track.is_twisted(here.s):
 		reach = 7.0
+	elif track.is_hopping(here.s):
+		reach = HOP_REACH
 	var local := car.global_transform.affine_inverse() * track.lane_point(here.s + reach, _lateral)
 	var angle := atan2(2.0 * local.x * 2.55, local.x * local.x + local.z * local.z)
 	var lock := deg_to_rad(lerpf(32.0, 15.0, sqrt(clampf(speed / 50.0, 0.0, 1.0))))
@@ -86,7 +92,9 @@ func _choose_lane(speed: float, in_loop: bool) -> Vector2:
 	if not in_loop:
 		var blocked := _nearest(1.0, speed, 4.0 + speed * 1.7)
 		if blocked.gap < INF:
-			if _nearest(-1.0, speed, 45.0 + speed * 3.0).gap == INF and (track.loop_start < 0.0 or here.s < track.loop_start - 160.0):
+			# In the reverse direction, most of the lap comes after the loop.
+			var clear_of_loop: bool = track.loop_start < 0.0 or here.s < track.loop_start - 160.0 or (track.reversed and here.s > track.loop_end + 20.0)
+			if clear_of_loop and _nearest(-1.0, speed, 45.0 + speed * 3.0).gap == INF:
 				lane = -2.75
 			else:
 				limit = minf(limit, blocked.speed + maxf(blocked.gap - 9.0, -4.0) * 0.6)

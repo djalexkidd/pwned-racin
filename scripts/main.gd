@@ -281,6 +281,7 @@ func choose_transmission(cheating := false) -> void:
 	transmission.reset_network()
 	transmission.time_left = CHOICE_TIME
 	transmission.key_name = _key_name()
+	transmission.reverse_name = _reset_name()
 	_steer_side = 0 # A wheel already turned chooses at once, as the arrow shows.
 	transmission.snap_steer(controls.steer)
 	transmission.lever_gear = controls.shifter_gear
@@ -318,6 +319,8 @@ func _update_transmission(delta: float) -> void:
 	if move != 0:
 		transmission.circuit = Circuits.next(transmission.circuit, move)
 		sfx.play("tick")
+	if _take_reverse():
+		transmission.circuit = Circuits.turned(transmission.circuit)
 	if controls.focused:
 		transmission.time_left -= delta
 	if controls.take(&"back") or controls.take(&"pause"):
@@ -328,6 +331,15 @@ func _update_transmission(delta: float) -> void:
 		settings.save_to_disk()
 		start_race()
 		sfx.play("starter")
+
+
+## REVERSE is on the button that puts the car back on the road, which has no other use in these screens.
+func _take_reverse() -> bool:
+	if not controls.take(&"reset"):
+		return false
+	controls.take(&"back") # The same button on the SideWinder.
+	sfx.play("tick")
+	return true
 
 
 func start_race() -> void:
@@ -490,6 +502,10 @@ func _key_name() -> String:
 	return str(controls.layout.key_name) if controls.analog_wheel else "ENTER"
 
 
+func _reset_name() -> String:
+	return str(controls.layout.reset_name) if controls.analog_wheel else "R/SELECT"
+
+
 func _turn_key() -> void:
 	if not car.stalled:
 		return
@@ -597,7 +613,7 @@ func show_hall() -> void:
 	_set_state(State.HALL)
 	hall_screen.show_tables() # The last race entered stays highlighted.
 	hall_screen.circuit = settings.circuit
-	hall_screen.footer = "LEFT / RIGHT: CIRCUIT   %s: BACK" % _key_name()
+	hall_screen.footer = "LEFT / RIGHT: CIRCUIT   %s: REVERSE   %s: BACK" % [_reset_name(), _key_name()]
 
 
 func _hide_race() -> void:
@@ -630,6 +646,8 @@ func _update_hall() -> void:
 	if change != 0:
 		hall_screen.circuit = Circuits.next(hall_screen.circuit, change)
 		sfx.play("tick")
+	if _take_reverse():
+		hall_screen.circuit = Circuits.turned(hall_screen.circuit)
 	var accept := controls.take(&"accept")
 	accept = controls.take(&"ignition") or accept
 	var back := controls.take(&"back") or controls.take(&"pause")
@@ -735,6 +753,8 @@ func _update_lobby(_delta: float) -> void:
 		var entry: Dictionary = net.roster[id]
 		if id > 0:
 			transmission.players.append({ name = entry.name, color = VehicleModels.car_color(entry.color), ready = entry.ready })
+	if net.hosting() and _take_reverse():
+		net.set_circuit(Circuits.turned(net.circuit))
 	if controls.take(&"back") or controls.take(&"pause"):
 		go_to_title()
 		_open_menu("network")

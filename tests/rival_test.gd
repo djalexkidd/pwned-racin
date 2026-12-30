@@ -1,7 +1,7 @@
 extends SceneTree
 ## RACE mode: menu, grid, no clock nor traffic, crash and reset among the rivals, then a whole
 ## race driven by the autopilot. Prints the lap times and the troubles of every car.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/rival_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--skip-race | --race-only] [--seed=N] [--difficulty=1..5]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/rival_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--reverse] [--skip-race | --race-only] [--seed=N] [--difficulty=1..5]
 
 const MAX_TICKS := 90000
 
@@ -29,6 +29,8 @@ func _initialize() -> void:
 		main.settings.circuit = Circuits.AUTOCROSS
 	if OS.get_cmdline_user_args().has("--superstunt"):
 		main.settings.circuit = Circuits.SUPER_STUNT
+	if OS.get_cmdline_user_args().has("--reverse"):
+		main.settings.circuit = Circuits.turned(main.settings.circuit)
 	root.add_child(main)
 	_run()
 

@@ -62,6 +62,9 @@ const CORK_PACE := 38.0
 const JUMP_PACE := 38.0
 const LAUNCH_PACE := 48.0
 const CREST_PACE := 25.0
+## In the reverse direction the jump lands lower, and the hill is steeper at its foot.
+const REVERSE_JUMP_PACE := 30.5
+const REVERSE_LAUNCH_PACE := 36.0
 
 ## Outlines of the mountain, x and z: its lower step, where the road runs, and its upper one.
 const LOW_TOP: Array[Vector2] = [
@@ -102,8 +105,8 @@ var wreck := 0.0
 var signs := {}
 
 
-func _init() -> void:
-	super()
+func _init(backwards := false) -> void:
+	super(backwards)
 	id = Circuits.SUPER_STUNT
 	start_time = 60.0
 	aerial_center = Vector3(0, 0, 40)
@@ -296,9 +299,11 @@ func _split_loop(heading: Vector3, side: Vector3) -> Dictionary:
 		points.append(plane * flat[k].x + Vector3.UP * flat[k].y + axis * tan(slant) * travelled[k])
 		tangent_list.append((plane * cos(phi) + Vector3.UP * sin(phi)) * cos(slant) + axis * sin(slant))
 		up_list.append(Vector3.UP * cos(phi) - plane * sin(phi))
+	# The edge to land on is the other one in the reverse direction.
 	for k in SPLIT_FLARE_STEPS:
 		var share := 1.0 - float(k) / SPLIT_FLARE_STEPS
-		points[arc_steps + gap_steps + k] -= up_list[arc_steps + gap_steps + k] * SPLIT_FLARE * share * share
+		var at := arc_steps - k if reversed else arc_steps + gap_steps + k
+		points[at] -= up_list[at] * SPLIT_FLARE * share * share
 	return { points = points, tangents = tangent_list, ups = up_list, split = Vector2i(arc_steps, arc_steps + gap_steps) }
 
 
@@ -371,6 +376,50 @@ func _set_landmarks() -> void:
 	signs = {
 		gap.x - 190.0: "JUMP\n85 MPH", corkscrew.x - 120.0: "CORKSCREW\n45 MPH +",
 		launch.x - 90.0: "LAUNCH HILL\n65-105 MPH", tube.x - 70.0: "WRECK IN\nTUNNEL",
+	}
+
+
+func _own_fields() -> Array[StringName]:
+	return [&"gap", &"split", &"corkscrew", &"launch", &"launch_top", &"tube", &"wreck", &"signs"]
+
+
+func _set_reverse_landmarks() -> void:
+	for span: StringName in [&"gap", &"split", &"corkscrew", &"launch", &"tube"]:
+		set(span, _flip_span(get(span)))
+	launch_top = other_way(launch_top)
+	wreck = other_way(wreck)
+	checkpoints = [launch.y + 60.0, loop_end + 120.0, gap.y + 800.0]
+	extensions = [42.0, 52.0, 47.0, 45.0]
+	respawn_zones = [
+		Vector2(tube.x - 40.0, wreck + 25.0),
+		Vector2(launch.x - 330.0, launch.y + 15.0),
+		Vector2(corkscrew.x - 190.0, corkscrew.y + 15.0),
+		Vector2(loop_start - 230.0, loop_end + 15.0),
+		Vector2(gap.x - 260.0, gap.y + 95.0),
+	]
+	pace_zones = [
+		Vector3(launch.x - 140.0, launch.x + 60.0, REVERSE_LAUNCH_PACE),
+		Vector3(launch.x + 60.0, launch.y - 90.0, CREST_PACE),
+		Vector3(corkscrew.x - 130.0, corkscrew.y, CORK_PACE),
+		Vector3(loop_start - 95.0, loop_end, LOOP_PACE),
+		Vector3(gap.x - 110.0, gap.y, REVERSE_JUMP_PACE),
+	]
+	lane_zones = [
+		Vector3(tube.x - 70.0, wreck - 130.0, 2.0), # Its entrance is narrower than the road.
+		Vector3(wreck - 130.0, wreck + 14.0, WRECK_LANE),
+		Vector3(launch.x - 60.0, launch.y + 20.0, 0.0),
+		Vector3(corkscrew.x - 90.0, corkscrew.y + 10.0, 0.0),
+		Vector3(gap.x - 140.0, gap.y + 60.0, 0.0),
+	]
+	# Two tight turns in a row on the edge of the mountain, after a climb.
+	var turns := _flip_span(Vector2(_other_way.speed_zones[0].x, _other_way.speed_zones[0].y))
+	speed_zones = [
+		Vector3(gap.x - 375.0, gap.x - 310.0, 23.0), # A tight banked turn, that throws faster cars over its edge.
+		Vector3(turns.x + 20.0, turns.y + 80.0, 14.5),
+	]
+	signs = {
+		tube.x - 70.0: "WRECK IN\nTUNNEL", launch.x - 90.0: "LAUNCH HILL\n65-85 MPH",
+		corkscrew.x - 120.0: "CORKSCREW\n45 MPH +", gap.x - 190.0: "JUMP\n70 MPH",
 	}
 
 

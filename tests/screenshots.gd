@@ -1,7 +1,7 @@
 extends SceneTree
 ## Drives the autopilot around and saves screenshots of the landmarks, then
 ## crashes on purpose to capture the instant replay.
-## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --littleramp | --steppingstones | --autocross | --superstunt | --race]
+## Run: godot --fixed-fps 60 --path . --script tests/screenshots.gd -- --no-wheel --out=/some/dir [--crash | --harddrivin | --littleramp | --steppingstones | --autocross | --superstunt | --race] [--reverse]
 
 var main: Main
 var out := "user://"
@@ -24,6 +24,8 @@ func _initialize() -> void:
 		main.settings.circuit = Circuits.AUTOCROSS
 	if OS.get_cmdline_user_args().has("--superstunt"):
 		main.settings.circuit = Circuits.SUPER_STUNT
+	if OS.get_cmdline_user_args().has("--reverse"):
+		main.settings.circuit = Circuits.turned(main.settings.circuit)
 	root.add_child(main)
 	_run()
 
@@ -35,15 +37,15 @@ func _run() -> void:
 		_race()
 	elif OS.get_cmdline_user_args().has("--crash"):
 		_crash()
-	elif main.track.id == Circuits.HARD_DRIVIN:
+	elif Circuits.base(main.track.id) == Circuits.HARD_DRIVIN:
 		_hard_drivin()
-	elif main.track.id == Circuits.LITTLE_RAMP:
+	elif Circuits.base(main.track.id) == Circuits.LITTLE_RAMP:
 		_little_ramp()
-	elif main.track.id == Circuits.STEPPING_STONES:
+	elif Circuits.base(main.track.id) == Circuits.STEPPING_STONES:
 		_stepping_stones()
-	elif main.track.id == Circuits.AUTOCROSS:
+	elif Circuits.base(main.track.id) == Circuits.AUTOCROSS:
 		_autocross()
-	elif main.track.id == Circuits.SUPER_STUNT:
+	elif Circuits.base(main.track.id) == Circuits.SUPER_STUNT:
 		_super_stunt()
 	else:
 		_tour()

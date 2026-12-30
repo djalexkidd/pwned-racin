@@ -27,7 +27,7 @@ const LOGITECH := {
 	},
 	# H-pattern shifter: button to gear, -1 is reverse.
 	gears = { 12: 1, 13: 2, 14: 3, 15: 4, 16: 4, 17: 4, 18: -1 },
-	key_name = "RED DIAL",
+	key_name = "RED DIAL", reset_name = "SHARE",
 	menu_help = "D-pad + X",
 }
 ## Microsoft SideWinder Force Feedback Wheel: two pedals, no D-pad, two columns of three buttons.
@@ -45,7 +45,7 @@ const SIDEWINDER := {
 		7: [&"shift_up", &"right"], # Right paddle
 	},
 	gears = {},
-	key_name = "BUTTON A",
+	key_name = "BUTTON A", reset_name = "BUTTON B",
 	menu_help = "X / Z, paddles, A",
 }
 ## Layouts by USB ids (vendor << 16 | product), LOGITECH for the others.

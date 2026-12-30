@@ -105,6 +105,8 @@ func _trial_host() -> void:
 	await _press(KEY_UP)
 	await _press(KEY_UP)
 	_check("host chooses the circuit", net.circuit == Circuits.IDS[-3])
+	await _press(KEY_R)
+	_check("and its direction", net.circuit == Circuits.turned(Circuits.IDS[-3]) and screen.circuit == net.circuit)
 	net.set_circuit(Circuits.HARD_DRIVIN)
 	await _press(KEY_ENTER)
 	await _ticks(10)
@@ -177,7 +179,7 @@ func _race_host() -> void:
 	main._open_menu("host")
 	main.settings.net_race = true
 	main.settings.net_bots = 2
-	main.settings.circuit = Circuits.PWNED
+	main.settings.circuit = Circuits.turned(Circuits.PWNED)
 	await _press(KEY_DOWN)
 	await _press(KEY_DOWN)
 	await _press(KEY_RIGHT)
@@ -250,6 +252,7 @@ func _run_guest() -> void:
 	_check("choice for the guest, circuit locked", screen.title == TransmissionScreen.TITLE and screen.can_start and screen.circuit_locked and screen.circuit == net.circuit)
 	await _until("circuit of the host shown", func() -> bool: return screen.circuit == Circuits.HARD_DRIVIN and net.roster[Network.HOST_ID].ready)
 	await _press(KEY_DOWN)
+	await _press(KEY_R)
 	_check("the guest cannot change it", screen.circuit == Circuits.HARD_DRIVIN)
 	await _press(KEY_RIGHT)
 	_check("stick chosen", screen.stick)
@@ -291,6 +294,7 @@ func _run_guest() -> void:
 	await _press(KEY_ENTER)
 	await _until("race starts", func() -> bool: return main.state == Main.State.RACING)
 	await _ticks(60)
+	_check("reverse circuit of the host", main.track.id == Circuits.turned(Circuits.PWNED))
 	_check("host and bots are all remote", main.rivals.field.is_empty() and main.remote_cars.cars.size() == 3 and main.hud.field_size == 4)
 	var parked := main.car.global_position
 	await _until("bumped by the host", func() -> bool: return main.car.global_position.distance_to(parked) > 0.2)

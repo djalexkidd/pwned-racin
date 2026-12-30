@@ -49,12 +49,14 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `stunt_test` | Prints survival of the stunts by speed (no pass/fail); `--harddrivin`, `--littleramp`, `--steppingstones`, `--superstunt` for those circuits |
 | `race_test` | Autopilot drives a whole race; `--no-traffic` for a clean baseline; `--speed` / `--stunt` for the Hard Drivin' routes, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
 | `network_test` | Network games between two processes: search, lobby, ghosts, collisions, results, late arrival. **Real time: no `--fixed-fps`**; uses the real ports, so one at a time |
+| `reverse_test` | A circuit in REVERSE: centreline, road, fork, each stunt from its respawn point, a whole lap; without argument, also the choice on the screens. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
 | `cow_test` | The cow in front of each barn: standing on the ground, off the road, moos when hit but not in the replay |
 | `signs_test` | Speeds on the road signs of every circuit in both units |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
 | `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--race`). Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
 
+- `race_test`, `rival_test`, `stunt_test` and `screenshots` also take `--reverse` (the landmarks of `screenshots` are those of the normal direction).
 - Always pass `--no-wheel` in automated runs, otherwise the game grabs and moves the real wheel.
 - `race_test` uses random traffic. The autopilot is a modest driver and sometimes runs out of
   time, so a `GAME_OVER` is not a regression by itself: run it a few times, or use `--no-traffic`.
@@ -114,6 +116,21 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `settings.circuit` is the choice, `track.id` what is loaded. Records and hall tables are per circuit;
   those of the original one keep their old names in the save files.
 - Clock (`start_time`, `extensions`), respawn zones, autopilot limits and title camera belong to the track.
+
+### REVERSE
+
+- A reversed circuit is another circuit, whose id ends with `Circuits.REVERSE` ("harddrivin_reverse"): records, hall tables, network and rivals follow.
+  `Circuits.IDS` are the normal ones, `all()` both. Compare `Circuits.base(track.id)`, or read `track.reversed`, `title(id)` for the name.
+- `Circuits.create()` builds the circuit with `reversed` set, then calls `Track.turn_around()`: `_flip_lap` mirrors the centreline and the landmarks,
+  `_set_reverse_landmarks` gives the checkpoints, zones, paces and signs, which have to be written for each circuit.
+- The road is built in its normal direction: `_ready` swaps the fields of the lap (`LAP_FIELDS`, `_own_fields()`) with `_other_way` meanwhile.
+  A new field that depends on the direction must be in one of these lists. `other_way(s)` converts a distance, both ways.
+- START and FINISH trade places: `s = 0` is where the normal start line was. On Hard Drivin' the routes part where they used to merge, 24 m after the start.
+- Geometry of the reverse direction only: `_reverse_ramps` (Stepping Stones: flat edges could not be jumped from) and the flare of the split loop.
+- `hop_zones` make the autopilot aim far ahead over the four stones: with its usual aim, the corrections grow at each landing until it leaves the road.
+- The choice is on the `reset` action (`Main._take_reverse`), also `back` on button B of the SideWinder.
+
+### Road signs
 
 - Speeds on the road signs are written in mph ("50 MPH", "70 MPH +", "SLOW 35"): `Scenery` converts them when
   `settings.metric` is set. `Main` passes the unit on when a circuit is loaded and when the option changes.
@@ -300,10 +317,10 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `KONAMI_CODE` on TIME TRIAL sets `infinite_time` until the title screen: no clock and no time bonus (`credit.ogg` then plays as
   `Sfx.CREDIT_TUNE`), but records and hall of
   fame still count, as they rank the race time.
-- Hall of fame (TIME TRIAL only): ten entries per table, one table for AUTO and one for STICK on each circuit. Finished races only,
+- Hall of fame (TIME TRIAL only): ten entries per table, one table for AUTO and one for STICK on each circuit, in each direction. Finished races only,
   ranked by time, score breaking ties. After the initials the tables are shown, then the main menu.
 - `credit.ogg` plays on TIME TRIAL, RACE and RACE AGAIN. The transmission (steering) and the
-  circuit (up / down) are chosen on their own screen (10 s limit), never in the options. RESTART RACE keeps the current one.
+  circuit (up / down, REVERSE with the reset button) are chosen on their own screen (10 s limit), never in the options. RESTART RACE keeps the current one.
 
 ## Traps already met
 

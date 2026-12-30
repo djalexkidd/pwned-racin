@@ -11,8 +11,8 @@ const START := Vector2(-107.4, 65.5)
 const CHECKPOINT := Vector2(37.3, -103.6)
 
 
-func _init() -> void:
-	super()
+func _init(backwards := false) -> void:
+	super(backwards)
 	id = Circuits.AUTOCROSS
 	start_time = 38.0
 	aerial_center = Vector3(0, 0, 10)
@@ -39,6 +39,11 @@ func _build_centreline() -> void:
 	start_distance = _distance_of(START)
 	checkpoints = [_distance_of(CHECKPOINT)]
 	extensions = [16.0, 22.0]
+
+
+func _set_reverse_landmarks() -> void:
+	checkpoints = [other_way(checkpoints[0])]
+	extensions = [22.0, 16.0]
 
 
 func _mark_structure() -> void:

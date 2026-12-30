@@ -19,7 +19,7 @@ signal player_left(id: int, player_name: String)
 enum Phase { OFF, CONNECTING, LOBBY, LOADING, PLAYING }
 
 ## To be raised whenever the messages change: only games of the same version see each other.
-const PROTOCOL := 1
+const PROTOCOL := 2
 ## Both UDP.
 const PORT := 19890
 const SEARCH_PORT := 19891
@@ -336,7 +336,7 @@ func _sync(session: Dictionary, entries: Dictionary) -> void:
 	var known := roster
 	mode = clampi(int(session.get("mode", 0)), 0, Main.Mode.size() - 1) as Main.Mode
 	circuit = str(session.get("circuit", ""))
-	if circuit not in Circuits.IDS:
+	if not Circuits.exists(circuit):
 		circuit = Circuits.PWNED
 	minutes = int(session.get("minutes", 5))
 	bots = int(session.get("bots", 0))
@@ -611,7 +611,7 @@ func _note_game(packet: PackedByteArray, address: String, now: float) -> void:
 	if json.parse(packet.get_string_from_utf8()) != OK or not json.data is Dictionary:
 		return
 	var game: Dictionary = json.data
-	if game.get("protocol") != PROTOCOL or game.get("circuit") not in Circuits.IDS:
+	if game.get("protocol") != PROTOCOL or not Circuits.exists(game.get("circuit")):
 		return
 	var key := int(game.get("session", 0))
 	if games.has(key):

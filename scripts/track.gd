@@ -48,8 +48,19 @@ enum {
 	NO_RIGHT = 32,
 }
 
+## Everything that depends on the direction of the lap, see turn_around().
+const LAP_FIELDS: Array[StringName] = [
+	&"positions", &"tangents", &"ups", &"rights", &"half_widths", &"flags", &"distances", &"length", &"count",
+	&"start_distance", &"fork", &"fork_side", &"jump_start", &"jump_end", &"bank_start", &"bank_end",
+	&"bridge_start", &"bridge_end", &"bridge_center", &"loop_start", &"loop_end", &"checkpoints", &"extensions",
+	&"respawn_zones", &"speed_zones", &"pace_zones", &"lane_zones", &"twisted_zones", &"hop_zones",
+	&"traffic_frames", &"traffic_half_widths", &"traffic_loop",
+]
+
 ## Fixed by each circuit.
 var id := Circuits.PWNED
+## Driven the other way round. The road is the same, but for what makes its stunts possible that way.
+var reversed := false
 ## Where the start line is. Laps are counted at the finish line, at 0.
 var start_distance := 0.0
 var start_time := 60.0
@@ -112,6 +123,8 @@ var pace_zones: Array[Vector3] = []
 var lane_zones: Array[Vector3] = []
 ## Where the autopilot must steer by the road just ahead, as in the loop.
 var twisted_zones: Array[Vector2] = []
+## Series of jumps, where the autopilot must only steer gently.
+var hop_zones: Array[Vector2] = []
 
 ## Road centreline used by traffic, loop included.
 var traffic_frames: Array[Transform3D] = []
@@ -122,18 +135,111 @@ var traffic_loop := Vector2(ABSENT, ABSENT)
 var _corners: Array[Vector2] = [] # Chain distance range of each rounded corner.
 var _road_faces := PackedVector3Array()
 var _structure_faces := PackedVector3Array()
+var _other_way := {} # Values of the fields of the lap in the other direction, empty if not `reversed`.
 
 
-func _init() -> void:
+## `backwards` announces a call to turn_around(), once the circuit is complete.
+func _init(backwards := false) -> void:
 	name = "Track"
+	reversed = backwards
 	_build_centreline()
 	_mark_structure()
 	_build_traffic_path()
 
 
 func _ready() -> void:
+	_swap_ways() # The road is always built in its normal direction.
 	_build_road_mesh()
 	_build_ground()
+	_swap_ways()
+
+
+# ---------------------------------------------------------------- direction
+
+## Makes this the reverse circuit: the lap starts where the start line was and goes back.
+func turn_around() -> void:
+	id = Circuits.turned(id)
+	for field in LAP_FIELDS + _own_fields():
+		_other_way[field] = get(field)
+	_turn_laps()
+	traffic_frames = []
+	traffic_half_widths = PackedFloat32Array()
+	_build_traffic_path()
+
+
+## What a circuit adds to LAP_FIELDS.
+func _own_fields() -> Array[StringName]:
+	return []
+
+
+## Place on the lap of a distance measured in the other direction.
+func other_way(s: float) -> float:
+	return fposmod(start_distance - s, length)
+
+
+func _turn_laps() -> void:
+	_flip_lap()
+	_set_reverse_landmarks()
+
+
+## Turns the centreline and the landmarks around. The start and finish lines trade places.
+## Only assigns new arrays: `_other_way` keeps the old ones.
+func _flip_lap() -> void:
+	var first := distances.bsearch(start_distance)
+	var old := { positions = positions, tangents = tangents, ups = ups, rights = rights, half_widths = half_widths, flags = flags }
+	var old_distances := distances
+	positions = PackedVector3Array()
+	tangents = PackedVector3Array()
+	ups = PackedVector3Array()
+	rights = PackedVector3Array()
+	half_widths = PackedFloat32Array()
+	flags = PackedInt32Array()
+	distances = PackedFloat32Array()
+	for k in count:
+		var i := posmod(first - k, count)
+		_add_frame(old.positions[i], -old.tangents[i], old.ups[i], old.half_widths[i])
+		distances.append(fposmod(old_distances[first] - old_distances[i], length))
+		# Flags belong to the piece of road that follows a sample.
+		var mark: int = old.flags[posmod(i - 1, count)]
+		flags.append(mark & (OPEN | NO_ROAD) | _swap_flags(mark, RAIL_LEFT, RAIL_RIGHT) | _swap_flags(mark, NO_LEFT, NO_RIGHT))
+	fork_side = -fork_side
+	for pair: Array in [[&"jump_start", &"jump_end"], [&"bank_start", &"bank_end"], [&"bridge_start", &"bridge_end"], [&"loop_start", &"loop_end"]]:
+		_flip_pair(pair[0], pair[1])
+	if bridge_center >= 0.0:
+		bridge_center = other_way(bridge_center)
+	var zones: Array[Vector2] = []
+	for zone in twisted_zones:
+		zones.push_front(_flip_span(zone))
+	twisted_zones = zones
+
+
+static func _swap_flags(mark: int, left: int, right: int) -> int:
+	return (right if mark & left else 0) | (left if mark & right else 0)
+
+
+func _flip_span(span: Vector2) -> Vector2:
+	return Vector2(other_way(span.y), other_way(span.x))
+
+
+func _flip_pair(from: StringName, to: StringName) -> void:
+	if get(from) >= 0.0:
+		var span := _flip_span(Vector2(get(from), get(to)))
+		set(from, span.x)
+		set(to, span.y)
+
+
+## Fills what cannot be mirrored: checkpoints, zones, signs. The landmarks are already turned around.
+func _set_reverse_landmarks() -> void:
+	checkpoints = [loop_end + 55.0, bridge_end + 15.0, jump_end + 40.0]
+	extensions = [22.0, 26.0, 20.0, 24.0]
+	respawn_zones = _stunt_zones()
+
+
+func _swap_ways() -> void:
+	for field: StringName in _other_way:
+		var value: Variant = get(field)
+		set(field, _other_way[field])
+		_other_way[field] = value
 
 
 # ------------------------------------------------------------------- routes
@@ -240,6 +346,10 @@ func lane_at(s: float) -> float:
 
 func is_twisted(s: float) -> bool:
 	return twisted_zones.any(func(zone: Vector2) -> bool: return s > zone.x and s < zone.y)
+
+
+func is_hopping(s: float) -> bool:
+	return hop_zones.any(func(zone: Vector2) -> bool: return s > zone.x and s < zone.y)
 
 
 ## Point of the road surface at a distance, `lateral` metres right of the centre.
@@ -372,7 +482,12 @@ func _build_centreline() -> void:
 	loop_end = distances[posmod(-start, count)]
 	checkpoints = [bank_start - 25.0, bridge_end + 15.0, loop_end + 55.0]
 	extensions = [22.0, 26.0, 20.0, 24.0]
-	respawn_zones = [
+	respawn_zones = _stunt_zones()
+
+
+## `respawn_zones`, with the run-up of each stunt.
+func _stunt_zones() -> Array[Vector2]:
+	return [
 		Vector2(jump_start - 75.0, jump_end + 25.0),
 		Vector2(bank_start - 15.0, bank_end + 5.0),
 		Vector2(bridge_start - 10.0, bridge_end + 5.0),
