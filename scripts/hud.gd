@@ -9,6 +9,7 @@ const PIXEL := preload("res://assets/fonts/PressStart.ttf")
 ## Panel size in its own units; it is scaled to HEIGHT_RATIO of the screen.
 const CREDIT := "2026 - DJALEXKIDD"
 const CREDIT_SIZE := 12
+const CREDIT_LINE := 18.0
 const PANEL := Vector2(640, 126)
 const HEIGHT_RATIO := 0.29
 
@@ -18,6 +19,7 @@ const STEEL := Color("6e6e74")
 const STEEL_LIGHT := Color("a4a4aa")
 const STEEL_DARK := Color("3a3a40")
 const RED := Color("e02020")
+const GREEN := Color("30d040")
 const WARNING_OFF := Color("7c2018")
 const WARNING_ON := Color("ff4828")
 const YELLOW := Color("ffe020")
@@ -163,11 +165,24 @@ func _draw_board() -> void:
 		draw_string(PIXEL, Vector2(48, y), board[i].text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, YELLOW if board[i].mine else Color.WHITE)
 
 
+## Credit, then the version and "FFB": green when the library of the wheel extension is loaded, red when it is missing.
 func _draw_credit() -> void:
-	var width := PIXEL.get_string_size(CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE).x
-	var at := Vector2(size.x - width - 18.0, size.y - 18.0)
-	draw_string(PIXEL, at + Vector2(2, 2), CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE, Color(0, 0, 0, 0.75))
-	draw_string(PIXEL, at, CREDIT, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE, Color.WHITE)
+	var right := size.x - 18.0
+	var bottom := size.y - 18.0
+	var version := "v%s " % ProjectSettings.get_setting("application/config/version")
+	var ffb_width := _credit_width("FFB")
+	_credit_text(CREDIT, Vector2(right - _credit_width(CREDIT), bottom - CREDIT_LINE), Color.WHITE)
+	_credit_text(version, Vector2(right - ffb_width - _credit_width(version), bottom), Color.WHITE)
+	_credit_text("FFB", Vector2(right - ffb_width, bottom), GREEN if ClassDB.class_exists(&"RacingWheel") else RED)
+
+
+func _credit_width(text: String) -> float:
+	return PIXEL.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE).x
+
+
+func _credit_text(text: String, at: Vector2, color: Color) -> void:
+	draw_string(PIXEL, at + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE, Color(0, 0, 0, 0.75))
+	draw_string(PIXEL, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, CREDIT_SIZE, color)
 
 
 func _centered(text: String, baseline: float, font_size: int, color: Color) -> void:
