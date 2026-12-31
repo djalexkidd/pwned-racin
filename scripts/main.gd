@@ -1222,6 +1222,11 @@ func _close_menu() -> void:
 func _menu_items() -> Array[String]:
 	match _menu_page:
 		"main":
+			if OS.has_feature("web"): # Browsers have neither ENet nor anything to quit.
+				var web: Array[String] = ["TIME TRIAL", "RACE", "HALL OF FAME", "OPTIONS"]
+				if controls.can_request_wheel():
+					web.append("CONNECT WHEEL")
+				return web
 			return ["TIME TRIAL", "RACE", "NETWORK GAME", "HALL OF FAME", "OPTIONS", "QUIT"]
 		"pause" when net.active():
 			if mode == Mode.TIME_TRIAL:
@@ -1268,6 +1273,7 @@ func _menu_input() -> void:
 			"TIME TRIAL": "%d laps against the clock" % LAPS,
 			"RACE": "%d laps against %d rivals" % [LAPS, Rivals.COUNT],
 			"NETWORK GAME": "Against other players",
+			"CONNECT WHEEL": "Logitech G29, G923 PS, G27, G25, DFGT",
 		}.get(items[_menu_index], "")
 	var move := int(controls.take(&"down")) - int(controls.take(&"up"))
 	if move != 0:
@@ -1364,6 +1370,8 @@ func _activate(item: String) -> void:
 			_open_menu("options")
 		"QUIT TO TITLE", "LEAVE GAME":
 			go_to_title()
+		"CONNECT WHEEL":
+			controls.request_wheel()
 		"QUIT":
 			get_tree().quit()
 

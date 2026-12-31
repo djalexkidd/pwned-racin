@@ -26,6 +26,7 @@ godot --path .                          # play
 godot --headless --path . --import      # after adding files or a class_name; also shows parse errors
 addons/racing_wheel/build.sh            # rebuild the wheel extension (C compiler + kernel headers)
 addons/racing_wheel/build.sh windows    # rebuild the DLL (MinGW-w64, or Zig through WINDOWS_CC)
+godot --headless --path . --export-release Linux    # also "Windows Desktop" and Web, one at a time; into builds/ (create the folders)
 
 # Tests: quit with a non-zero code on failure. --fixed-fps runs them faster than real time.
 godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
@@ -258,6 +259,13 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 - `Main._set_state` calls `Controls.release_wheel()` (force, vibrations, damping), so none carries over to the next screen. A state that wants
   force (transmission centring, initials notches) sets it on each physics tick.
 
+### Web build
+
+- `WebWheel` (`web_wheel.gd`) stands for `RacingWheel` in a browser, over `web_wheel.js` (WebHID, Logitech protocol). The force mixing is a copy
+  of `racing_wheel.c`: change both. The wheel comes asynchronously, after CONNECT WHEEL (needs a key press or a click) or alone after a reload; the
+  browser forgets a wheel without a serial number, like the G29, once it is unplugged or the browser closed.
+- No threads, no GDExtension, Compatibility renderer, neither NETWORK GAME nor QUIT. `JavaScriptBridge.eval` turns booleans into ints: `== true` fails.
+
 ### Crash and replay
 
 - Crash -> `CRASHED` (1.3 s still recorded, driver view with a cracked windshield, no text) -> `REPLAY` -> respawn with the engine off. The clock is
@@ -343,6 +351,8 @@ strength, LEDs); buttons, moving pedals and unplugging were not checked. Wine mu
 `/dev/hidraw*` (lost when it is plugged in again), and under `HKLM\System\CurrentControlSet\Services\winebus`, `Enable SDL` = 0, `DisableInput` = 1,
 `EnableHidraw` (REG_MULTI_SZ) = `046D:C24F`. The SideWinder works there through DirectInput with the defaults of Wine, even with
 the game window open; only its steering, forces and resting pedals were checked in the game, its button numbers through evdev.
+
+In a browser, connection, resting axes and one push were checked on the real G29 (Chromium, Linux); buttons and driving only with a simulated WebHID device.
 
 These were only tested with simulated input or silent audio: force feedback feel while driving,
 pedal axis assignment, button numbers, H-pattern shifter, when the shift LEDs light up, clutch bite point, initials
