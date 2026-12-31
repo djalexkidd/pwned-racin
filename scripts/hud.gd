@@ -176,17 +176,17 @@ func _draw_board() -> void:
 		draw_string(PIXEL, Vector2(48, y), board[i].text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, YELLOW if board[i].mine else Color.WHITE)
 
 
-## Credit, then the version and "FFB": green when the wheel library is loaded (or the browser has WebHID), red when it is missing.
+## Credit, then the version and "FFB": green when the library of the wheel extension is loaded, red when it is missing.
 func _draw_credit() -> void:
 	var right := size.x - 18.0
 	var bottom := size.y - 18.0
 	var version := "v%s " % ProjectSettings.get_setting("application/config/version")
-	var ffb_width := 0.0 if controls.touch else _credit_width("FFB")
+	var wheels := Controls.wheels_supported() and not controls.touch
+	var ffb_width := _credit_width("FFB") if wheels else 0.0
 	_credit_text(CREDIT, Vector2(right - _credit_width(CREDIT), bottom - CREDIT_LINE), Color.WHITE)
 	_credit_text(version, Vector2(right - ffb_width - _credit_width(version), bottom), Color.WHITE)
-	if controls.touch: # No wheel on a phone.
-		return
-	_credit_text("FFB", Vector2(right - ffb_width, bottom), GREEN if controls.has_force_feedback() else RED)
+	if wheels:
+		_credit_text("FFB", Vector2(right - ffb_width, bottom), GREEN if ClassDB.class_exists(&"RacingWheel") else RED)
 
 
 func _credit_width(text: String) -> float:

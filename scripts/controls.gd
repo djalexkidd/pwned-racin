@@ -1,7 +1,7 @@
 class_name Controls
 extends Node
 ## Merges the force feedback wheel, a gamepad and the keyboard into one state.
-## The wheel is read directly through the RacingWheel extension, or WebWheel in a browser.
+## The wheel is read directly through the RacingWheel extension.
 
 # Axes numbered like Linux evdev, on every system.
 const AXIS_STEER := 0
@@ -146,11 +146,14 @@ func _ready() -> void:
 	_wheel_enabled = not OS.get_cmdline_user_args().has("--no-wheel")
 	if _wheel_enabled and ClassDB.class_exists(&"RacingWheel"):
 		_wheel = ClassDB.instantiate(&"RacingWheel")
-	elif _wheel_enabled and WebWheel.supported():
-		_wheel = WebWheel.new()
-	elif _wheel_enabled and not (OS.has_feature("web") or OS.has_feature("android")):
+	elif _wheel_enabled and wheels_supported():
 		push_warning("RacingWheel extension missing: run addons/racing_wheel/build.sh to use a wheel.")
 	_connect_wheel()
+
+
+## The extension only exists for computers, not for browsers nor phones.
+static func wheels_supported() -> bool:
+	return not (OS.has_feature("web") or OS.has_feature("android"))
 
 
 ## On a phone, even in its browser, or with --touch to try it on a computer.
@@ -173,23 +176,7 @@ func _notification(what: int) -> void:
 		focused = true
 
 
-## True when the browser can give access to a wheel, but has not yet.
-func can_request_wheel() -> bool:
-	return _wheel is WebWheel and not wheel_connected
-
-
-## Lets the player pick the wheel in the browser.
-func request_wheel() -> void:
-	_wheel.request()
-
-
-## True when force feedback is possible here, with or without a wheel.
-func has_force_feedback() -> bool:
-	return _wheel != null or ClassDB.class_exists(&"RacingWheel")
-
-
-## Only called at startup: a wheel plugged in later needs a restart of the game. Except in a browser,
-## where it comes when the player allows it.
+## Only called at startup: a wheel plugged in later needs a restart of the game.
 func _connect_wheel() -> void:
 	wheel_connected = _wheel != null and _wheel.open()
 	if wheel_connected:
@@ -259,8 +246,6 @@ func _physics_process(delta: float) -> void:
 			stop = maxf(stop, touch.brake)
 			clutch_held = _read_touch_buttons() or clutch_held
 
-	if can_request_wheel():
-		_connect_wheel()
 	if wheel_connected:
 		wheel_connected = _wheel.poll()
 		if not wheel_connected:

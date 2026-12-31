@@ -9,8 +9,7 @@ instant replay every time you wreck the car. Or a race against seven computer-dr
 Requires Godot 4.8. The force feedback wheel works on Linux and, experimentally, on 64-bit Windows
 (G29 with its switch on PS3, G923 PS, G27, G25, Driving Force GT, Microsoft SideWinder Force Feedback Wheel USB; not the G920). Keyboard and gamepad work everywhere.
 
-In a browser, the Logitech wheels of this list work with CONNECT WHEEL in the title menu, on Chrome, Edge and other Chromium
-browsers, from an https page or localhost. On Linux the browser also needs access to the `/dev/hidraw*` of the wheel. No network games there.
+In a browser, the game is played with the keyboard or a gamepad: no wheel nor network games there.
 
 On Android and in the browser of a phone, everything is done with the fingers: slide a thumb on the left to steer, or tilt the phone (OPTIONS, CONTROLS), pedals on the right.
 The buttons disappear when a gamepad is connected. The strength of the phone's vibration is in the same page.

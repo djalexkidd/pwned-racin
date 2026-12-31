@@ -1313,10 +1313,7 @@ func _menu_items() -> Array[String]:
 	match _menu_page:
 		"main":
 			if OS.has_feature("web"): # Browsers have neither ENet nor anything to quit.
-				var web: Array[String] = ["TIME TRIAL", "RACE", "HALL OF FAME", "OPTIONS"]
-				if controls.can_request_wheel() and not touch:
-					web.append("CONNECT WHEEL")
-				return web
+				return ["TIME TRIAL", "RACE", "HALL OF FAME", "OPTIONS"]
 			return ["TIME TRIAL", "RACE", "NETWORK GAME", "HALL OF FAME", "OPTIONS", "QUIT"]
 		"pause" when net.active():
 			if mode == Mode.TIME_TRIAL:
@@ -1345,6 +1342,8 @@ func _options() -> Array[StringName]:
 		return [&"tilt_steering", &"tilt_range", &"stick", &"pad_vibration", &"phone_vibration"]
 	if touch:
 		return [&"view", &"speed", &"difficulty", &"controls", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
+	if not Controls.wheels_supported():
+		return [&"view", &"speed", &"difficulty", &"stick", &"pad_vibration", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
 	return [&"view", &"speed", &"difficulty", &"force_feedback", &"wheel_rotation", &"stick", &"pad_vibration",
 			&"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
 
@@ -1397,7 +1396,6 @@ func _menu_input() -> void:
 			"TIME TRIAL": "%d laps against the clock" % LAPS,
 			"RACE": "%d laps against %d rivals" % [LAPS, Rivals.COUNT],
 			"NETWORK GAME": "Against other players",
-			"CONNECT WHEEL": "Logitech G29, G923 PS, G27, G25, DFGT",
 		}.get(items[_menu_index], "")
 	var move := int(controls.take(&"down")) - int(controls.take(&"up"))
 	if move != 0:
@@ -1498,8 +1496,6 @@ func _activate(item: String) -> void:
 			_open_menu("options")
 		"QUIT TO TITLE", "LEAVE GAME":
 			go_to_title()
-		"CONNECT WHEEL":
-			controls.request_wheel()
 		"QUIT":
 			get_tree().quit()
 
@@ -1664,6 +1660,6 @@ func _update_hud() -> void:
 	if net.active():
 		_update_net_hud()
 	if state == State.TITLE:
-		hud.footer = "Wheel connected: %s" % controls.layout.menu_help if controls.wheel_connected else "No wheel found: arrow keys + Enter, or gamepad"
+		hud.footer = "Wheel connected: %s" % controls.layout.menu_help if controls.wheel_connected else ("No wheel found: arrow keys + Enter, or gamepad" if Controls.wheels_supported() else "Arrow keys + Enter, or gamepad")
 		if touch:
 			hud.footer = "Touch a line, or use a gamepad"
