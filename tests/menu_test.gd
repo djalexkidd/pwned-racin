@@ -208,11 +208,11 @@ func _options() -> void:
 		await _press(KEY_RIGHT)
 		_check("%s comes back" % label, is_equal_approx(settings.get(labels[label]), before))
 	settings.bot_difficulty = Rivals.LEVELS
-	main._change_option(2, 1)
+	main._change_option(&"difficulty", 1)
 	_check("difficulty goes round", settings.bot_difficulty == 1)
 	settings.bot_difficulty = Rivals.NORMAL
 	for i in 30:
-		main._change_option(5, 1)
+		main._change_option(&"stick", 1)
 	_check("sensitivity stops at its limit", settings.stick_sensitivity == Settings.STICK_RANGE.y)
 	var controls := main.controls
 	_check("stick: half way steers half way, full gives full lock", is_equal_approx(controls.stick_curve(0.5), 0.5) and is_equal_approx(controls.stick_curve(-1.0), -1.0))

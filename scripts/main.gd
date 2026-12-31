@@ -10,6 +10,7 @@ enum Mode { TIME_TRIAL, RACE }
 
 const LAPS := 3
 ## Throttle that counts as trying to drive with the lever in N.
+const TOUCH_MENU_LINE := 50.0 # Height of the lines of the menus on a phone.
 const DRIVE_ATTEMPT := 0.1
 const CHOICE_TIME := 10.0
 const LANE := 2.75
@@ -66,6 +67,9 @@ var progress := 0.0 # Furthest distance reached in the lap.
 var hint := 0
 var crash_count := 0
 var crash_reason := ""
+
+## Buttons on the screen of a phone, null on a computer.
+var touch: TouchControls
 
 var _world := Node3D.new()
 var _circuits := {} # Id to [track, scenery, traffic], built when first needed.
@@ -139,7 +143,21 @@ func _ready() -> void:
 	text_entry.controls = controls
 	layer.add_child(text_entry)
 	layer.add_child(hud)
+	if Controls.wants_touch():
+		_add_touch(layer)
 	go_to_title()
+
+
+func _add_touch(layer: CanvasLayer) -> void:
+	get_tree().quit_on_go_back = false # See _notification().
+	touch = TouchControls.new()
+	touch.settings = settings
+	touch.hud = hud
+	touch.menu_tapped.connect(_on_menu_tapped)
+	touch.key_tapped.connect(_on_key_tapped)
+	controls.touch = touch
+	hud.menu_line = TOUCH_MENU_LINE
+	layer.add_child(touch)
 
 
 func _add_network() -> void:
@@ -499,10 +517,16 @@ func _on_gears_ground() -> void:
 
 
 func _key_name() -> String:
+	if touch:
+		if not touch.shown:
+			return "BUTTON A"
+		return "START BUTTON" if state != State.RACING else "KEY BUTTON"
 	return str(controls.layout.key_name) if controls.analog_wheel else "ENTER"
 
 
 func _reset_name() -> String:
+	if touch:
+		return "BUTTON" if touch.shown else "SELECT"
 	return str(controls.layout.reset_name) if controls.analog_wheel else "R/SELECT"
 
 
@@ -604,6 +628,9 @@ func _enter_hall() -> void:
 	_hide_race()
 	_set_state(State.NAME_ENTRY)
 	hall_screen.start_entry(track.id, settings.automatic, race_time, final_score, rank)
+	if touch and touch.shown:
+		hall_screen.footer = ""
+		return
 	hall_screen.footer = "TURN THE WHEEL: LETTER   GAS OR %s: OK" % _key_name() if controls.analog_wheel else "LEFT / RIGHT: LETTER   ENTER OR GAS: OK"
 
 
@@ -613,6 +640,9 @@ func show_hall() -> void:
 	_set_state(State.HALL)
 	hall_screen.show_tables() # The last race entered stays highlighted.
 	hall_screen.circuit = settings.circuit
+	if touch and touch.shown:
+		hall_screen.footer = ""
+		return
 	hall_screen.footer = "LEFT / RIGHT: CIRCUIT   %s: REVERSE   %s: BACK" % [_reset_name(), _key_name()]
 
 
@@ -1064,6 +1094,8 @@ func _check_course(here: Dictionary, step: float, on_course: bool, delta: float)
 
 func _process(delta: float) -> void:
 	_state_time += delta
+	if touch:
+		_update_touch()
 	_handle_input()
 	if not paused:
 		_update_state(delta)
@@ -1182,6 +1214,11 @@ func _handle_input() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and touch: # Back gesture of Android.
+		if _menu_page == "main":
+			get_tree().quit()
+		else:
+			controls.press(&"pause")
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.RACING and not autopilot_race and not paused and not net.active():
 		_set_paused(true)
 		_open_menu("pause")
@@ -1195,13 +1232,66 @@ func _set_paused(value: bool) -> void:
 		sfx.silence_car()
 
 
+# ------------------------------------------------------------- touch screen
+
+func _update_touch() -> void:
+	var screen := TouchControls.Screen.NONE
+	match state:
+		_ when _menu_page != "":
+			screen = TouchControls.Screen.MENU
+		State.TRANSMISSION:
+			screen = TouchControls.Screen.CHOICE
+			touch.can_start = transmission.can_start
+			touch.can_choose = not transmission.circuit_locked
+		State.COUNTDOWN, State.RACING:
+			screen = TouchControls.Screen.DRIVE
+		State.REPLAY:
+			screen = TouchControls.Screen.SKIP
+		State.HALL:
+			screen = TouchControls.Screen.HALL
+		State.NAME_ENTRY:
+			screen = TouchControls.Screen.KEYS
+			touch.keys.assign(HallScreen.ALPHABET.split("") + PackedStringArray([TextEntry.ERASE]))
+			touch.key_columns = 9
+		State.TEXT_ENTRY:
+			screen = TouchControls.Screen.KEYS
+			touch.keys = text_entry.characters()
+			touch.key_columns = 10
+	touch.screen = screen
+	touch.stick = not settings.automatic
+	touch.stalled = car.stalled
+
+
+## The arrows of an option are on its two sides, the rest of the menu only has one action.
+func _on_menu_tapped(index: int, side: int) -> void:
+	var items := _menu_items()
+	if index >= items.size():
+		return
+	_menu_index = index
+	if items[index].begins_with("<"):
+		controls.press(&"left" if side < 0 else &"right")
+	else:
+		controls.press(&"accept")
+
+
+func _on_key_tapped(index: int) -> void:
+	if state == State.TEXT_ENTRY:
+		text_entry.pick(index)
+	elif index < HallScreen.ALPHABET.length():
+		hall_screen.pick(index)
+	else:
+		controls.press(&"back")
+		return
+	controls.press(&"accept")
+
+
 # -------------------------------------------------------------------- menus
 
 func _open_menu(page: String) -> void:
 	_menu_page = page
 	_menu_index = 0
 	_menu_presses.clear()
-	hud.menu_title = { "pause": "PAUSED", "options": "OPTIONS" }.get(page, "")
+	hud.menu_title = { "pause": "PAUSED", "options": "OPTIONS", "controls": "CONTROLS" }.get(page, "")
 	if _net_menu.has(page):
 		hud.menu_title = _net_menu.title(page)
 	if page == "main":
@@ -1224,7 +1314,7 @@ func _menu_items() -> Array[String]:
 		"main":
 			if OS.has_feature("web"): # Browsers have neither ENet nor anything to quit.
 				var web: Array[String] = ["TIME TRIAL", "RACE", "HALL OF FAME", "OPTIONS"]
-				if controls.can_request_wheel():
+				if controls.can_request_wheel() and not touch:
 					web.append("CONNECT WHEEL")
 				return web
 			return ["TIME TRIAL", "RACE", "NETWORK GAME", "HALL OF FAME", "OPTIONS", "QUIT"]
@@ -1240,22 +1330,56 @@ func _menu_items() -> Array[String]:
 			return ["RESUME", "RESTART RACE", "OPTIONS", "QUIT TO TITLE"]
 		"over":
 			return ["RACE AGAIN", "QUIT TO TITLE"]
-		"options":
-			return [
-				"< VIEW: %s >" % ("CHASE" if settings.chase_camera else "DRIVER"),
-				"< SPEED: %s >" % ("KM/H" if settings.metric else "MPH"),
-				"< BOT DIFFICULTY: %d / %d >" % [settings.bot_difficulty, Rivals.LEVELS],
-				"< FORCE FEEDBACK: %d%% >" % roundi(settings.force_feedback * 100.0),
-				("< WHEEL ROTATION: %d° >" if controls.wheel_travel > Settings.WHEEL_ROTATIONS[0] else "WHEEL ROTATION: %d°") % roundi(controls.steering_range()),
-				"< STICK SENSITIVITY: %d%% >" % roundi(settings.stick_sensitivity * 100.0),
-				"< GAMEPAD VIBRATION: %d%% >" % roundi(settings.pad_vibration * 100.0),
-				"< VOLUME: %d%% >" % roundi(settings.volume * 100.0),
-				"< ENGINE VOLUME: %d%% >" % roundi(settings.engine_volume * 100.0),
-				"< WIND VOLUME: %d%% >" % roundi(settings.wind_volume * 100.0),
-				"< FRAME RATE: %s >" % Settings.FRAME_RATE_NAMES[settings.frame_rate],
-				"BACK",
-			]
+		"options", "controls":
+			var lines: Array[String] = []
+			for option in _options():
+				lines.append(_option_text(option))
+			lines.append("BACK")
+			return lines
 	return _net_menu.items(_menu_page) if _net_menu.has(_menu_page) else ([] as Array[String])
+
+
+## Lines of the options page. On a phone, those about driving have their own page and none is about the wheel.
+func _options() -> Array[StringName]:
+	if _menu_page == "controls":
+		return [&"tilt_steering", &"tilt_range", &"stick", &"pad_vibration", &"phone_vibration"]
+	if touch:
+		return [&"view", &"speed", &"difficulty", &"controls", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
+	return [&"view", &"speed", &"difficulty", &"force_feedback", &"wheel_rotation", &"stick", &"pad_vibration",
+			&"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
+
+
+func _option_text(option: StringName) -> String:
+	match option:
+		&"view":
+			return "< VIEW: %s >" % ("CHASE" if settings.chase_camera else "DRIVER")
+		&"speed":
+			return "< SPEED: %s >" % ("KM/H" if settings.metric else "MPH")
+		&"difficulty":
+			return "< BOT DIFFICULTY: %d / %d >" % [settings.bot_difficulty, Rivals.LEVELS]
+		&"force_feedback":
+			return "< FORCE FEEDBACK: %d%% >" % roundi(settings.force_feedback * 100.0)
+		&"wheel_rotation":
+			return ("< WHEEL ROTATION: %d° >" if controls.wheel_travel > Settings.WHEEL_ROTATIONS[0] else "WHEEL ROTATION: %d°") % roundi(controls.steering_range())
+		&"controls":
+			return "CONTROLS"
+		&"tilt_steering":
+			return "< STEERING: %s >" % ("TILT THE PHONE" if settings.tilt_steering else "FINGER")
+		&"tilt_range":
+			return "< TILT FOR FULL LOCK: %d° >" % settings.tilt_range
+		&"stick":
+			return ("< FINGER / STICK SENSITIVITY: %d%% >" if touch else "< STICK SENSITIVITY: %d%% >") % roundi(settings.stick_sensitivity * 100.0)
+		&"pad_vibration":
+			return "< GAMEPAD VIBRATION: %d%% >" % roundi(settings.pad_vibration * 100.0)
+		&"phone_vibration":
+			return "< PHONE VIBRATION: %d%% >" % roundi(settings.phone_vibration * 100.0)
+		&"volume":
+			return "< VOLUME: %d%% >" % roundi(settings.volume * 100.0)
+		&"engine_volume":
+			return "< ENGINE VOLUME: %d%% >" % roundi(settings.engine_volume * 100.0)
+		&"wind_volume":
+			return "< WIND VOLUME: %d%% >" % roundi(settings.wind_volume * 100.0)
+	return "< FRAME RATE: %s >" % Settings.FRAME_RATE_NAMES[settings.frame_rate]
 
 
 func _menu_input() -> void:
@@ -1292,15 +1416,19 @@ func _menu_input() -> void:
 	if _net_menu.has(_menu_page):
 		_network_input(change, accept, back)
 		return
-	if _menu_page == "options":
+	if _menu_page in ["options", "controls"]:
+		if accept and items[_menu_index] == "CONTROLS":
+			sfx.play("select")
+			_open_menu("controls")
+			return
 		if accept and _menu_index < items.size() - 1:
 			change = 1
 		if change != 0 and _menu_index < items.size() - 1:
-			_change_option(_menu_index, change)
+			_change_option(_options()[_menu_index], change)
 			sfx.play("tick")
 		if back or accept and _menu_index == items.size() - 1:
 			settings.save_to_disk()
-			_open_menu(_menu_back)
+			_open_menu("options" if _menu_page == "controls" else _menu_back)
 		return
 	if back and _menu_page == "pause":
 		_resume()
@@ -1381,35 +1509,43 @@ func _resume() -> void:
 	_set_paused(false)
 
 
-func _change_option(index: int, change: int) -> void:
-	match index:
-		0:
+func _change_option(option: StringName, change: int) -> void:
+	match option:
+		&"view":
 			settings.chase_camera = not settings.chase_camera
-		1:
+		&"speed":
 			settings.metric = not settings.metric
 			scenery.metric = settings.metric
-		2:
+		&"difficulty":
 			settings.bot_difficulty = wrapi(settings.bot_difficulty + change, 1, Rivals.LEVELS + 1)
-		3:
+		&"force_feedback":
 			settings.force_feedback = _step(settings.force_feedback, change)
-		4:
+		&"wheel_rotation":
 			var values := Settings.WHEEL_ROTATIONS
 			if controls.wheel_travel <= values[0]:
 				return # Always the whole travel of a short wheel.
 			var at := maxi(values.find(settings.wheel_rotation), 0)
 			settings.wheel_rotation = values[posmod(at + change, values.size())]
-		5:
+		&"stick":
 			settings.stick_sensitivity = _step(settings.stick_sensitivity, change, Settings.STICK_RANGE)
-		6:
+		&"pad_vibration":
 			settings.pad_vibration = _step(settings.pad_vibration, change)
-		7:
+		&"volume":
 			settings.volume = _step(settings.volume, change)
-		8:
+		&"engine_volume":
 			settings.engine_volume = _step(settings.engine_volume, change)
-		9:
+		&"wind_volume":
 			settings.wind_volume = _step(settings.wind_volume, change)
-		10:
+		&"frame_rate":
 			settings.frame_rate = posmod(settings.frame_rate + change, Settings.FRAME_RATES.size())
+		&"tilt_steering":
+			settings.tilt_steering = not settings.tilt_steering
+		&"tilt_range":
+			var ranges := Settings.TILT_RANGES
+			settings.tilt_range = ranges[clampi(ranges.find(settings.tilt_range) + change, 0, ranges.size() - 1)]
+		&"phone_vibration":
+			settings.phone_vibration = _step(settings.phone_vibration, change)
+			Controls.vibrate_phone(150, settings.phone_vibration) # To feel it.
 	_apply_volumes()
 
 
@@ -1529,3 +1665,5 @@ func _update_hud() -> void:
 		_update_net_hud()
 	if state == State.TITLE:
 		hud.footer = "Wheel connected: %s" % controls.layout.menu_help if controls.wheel_connected else "No wheel found: arrow keys + Enter, or gamepad"
+		if touch:
+			hud.footer = "Touch a line, or use a gamepad"

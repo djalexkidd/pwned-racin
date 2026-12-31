@@ -9,6 +9,7 @@ const WHEEL_ROTATIONS: Array[int] = [270, 360, 450, 540, 720, 900]
 const FRAME_RATES: Array[int] = [0, 15, 6]
 ## Lowest and highest stick_sensitivity.
 const STICK_RANGE := Vector2(0.5, 2.0)
+const TILT_RANGES: Array[int] = [15, 20, 25, 30, 35, 40, 45, 50, 60]
 const FRAME_RATE_NAMES: Array[String] = ["MODERN", "ARCADE 1989", "MEGA DRIVE"]
 
 var automatic := true
@@ -23,6 +24,11 @@ var wheel_rotation := 360
 var stick_sensitivity := 1.0
 ## Strength of the gamepad motors, 0 to 1.
 var pad_vibration := 1.0
+## Phones only: steering by tilting instead of sliding a finger, degrees of tilt that give full steering,
+## and strength of the motor of the phone, 0 to 1.
+var tilt_steering := false
+var tilt_range := 35
+var phone_vibration := 0.7
 var volume := 0.8
 ## Share of the engine and of the wind in it, 0 to 1.
 var engine_volume := 1.0
@@ -72,6 +78,9 @@ func load_from_disk() -> void:
 	wheel_rotation = clampi(file.get_value("options", "wheel_rotation", wheel_rotation), 180, 900)
 	stick_sensitivity = clampf(file.get_value("options", "stick_sensitivity", stick_sensitivity), STICK_RANGE.x, STICK_RANGE.y)
 	pad_vibration = clampf(file.get_value("options", "pad_vibration", pad_vibration), 0.0, 1.0)
+	tilt_steering = file.get_value("options", "tilt_steering", tilt_steering)
+	tilt_range = clampi(file.get_value("options", "tilt_range", tilt_range), TILT_RANGES[0], TILT_RANGES[-1])
+	phone_vibration = clampf(file.get_value("options", "phone_vibration", phone_vibration), 0.0, 1.0)
 	volume = clampf(file.get_value("options", "volume", volume), 0.0, 1.0)
 	engine_volume = clampf(file.get_value("options", "engine_volume", engine_volume), 0.0, 1.0)
 	wind_volume = clampf(file.get_value("options", "wind_volume", wind_volume), 0.0, 1.0)
@@ -98,7 +107,7 @@ func save_to_disk() -> void:
 		return
 	var file := ConfigFile.new()
 	for key: String in ["automatic", "metric", "force_feedback", "wheel_rotation", "stick_sensitivity", "pad_vibration",
-			"volume", "engine_volume", "wind_volume", "bot_difficulty", "chase_camera", "frame_rate", "circuit"]:
+			"tilt_steering", "tilt_range", "phone_vibration", "volume", "engine_volume", "wind_volume", "bot_difficulty", "chase_camera", "frame_rate", "circuit"]:
 		file.set_value("options", key, get(key))
 	for key: String in ["player_name", "car_color", "net_race", "net_minutes", "net_bots", "net_difficulty", "net_address"]:
 		file.set_value("network", key, get(key))

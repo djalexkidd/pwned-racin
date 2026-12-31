@@ -42,7 +42,7 @@ func _run() -> void:
 				print("     %s (%.2f m wide, %.2f high)" % [label.text.replace("\n", " / "), width, label.pixel_size * label.font_size])
 			_check("%s: signs in %s" % [id, "km/h" if main.settings.metric else "mph"], right)
 			if i == 0:
-				main._change_option(1, 1)
+				main._change_option(&"speed", 1)
 	_check("all the expected signs were met", seen.has_all(EXPECTED.keys()))
 	print("FAILURES: %d" % failures)
 	quit(failures)

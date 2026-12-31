@@ -57,6 +57,8 @@ var prompt_hint := ""
 var headline := "" # Line at the very top, used by INSTANT REPLAY.
 var menu: Array[String] = []
 var menu_index := 0
+## Height of the lines of the menus, when there is room. Fingers need more.
+var menu_line := 38.0
 var menu_title := ""
 ## Colour sample at the end of some lines of the menu, by index.
 var menu_samples := {}
@@ -66,6 +68,7 @@ var footer := ""
 var show_credit := false # Signature in the bottom right corner, on the title screen.
 var flash := 0.0 # White flash on impact.
 
+var _menu_box := Rect2() # Lines of the menu drawn last.
 var _message := ""
 var _message_color := Color.WHITE
 var _message_time := 0.0
@@ -127,7 +130,7 @@ func _draw() -> void:
 
 
 func _draw_menu(view: Rect2) -> void:
-	var line := 38.0
+	var line := menu_line
 	var top := view.size.y * 0.47 if not show_dash else view.size.y * 0.3
 	if show_dash and menu_title == "" and title != "":
 		top = view.size.y * 0.54 # Below the result of the race.
@@ -142,6 +145,7 @@ func _draw_menu(view: Rect2) -> void:
 		_centered(menu_title, top - 62, 48, YELLOW)
 	draw_rect(box, Color(0, 0, 0, 0.6))
 	draw_rect(box, TRIM_LIGHT, false, 3.0)
+	_menu_box = Rect2(box.position.x, top - 8 - line * 0.6, box.size.x, line * menu.size())
 	for i in menu.size():
 		var selected := i == menu_index
 		if selected:
@@ -151,6 +155,13 @@ func _draw_menu(view: Rect2) -> void:
 			var sample := Rect2(box.end.x - 62, top - 25 + i * line, 44, 26)
 			draw_rect(sample, menu_samples[i])
 			draw_rect(sample, Color.WHITE, false, 2.0)
+
+
+## Line of the menu under a finger, or -1.
+func menu_line_at(at: Vector2) -> int:
+	if menu.is_empty() or not _menu_box.grow_individual(0, 8, 0, 8).has_point(at):
+		return -1
+	return clampi(int((at.y - _menu_box.position.y) / _menu_box.size.y * menu.size()), 0, menu.size() - 1)
 
 
 func _draw_board() -> void:
@@ -170,9 +181,11 @@ func _draw_credit() -> void:
 	var right := size.x - 18.0
 	var bottom := size.y - 18.0
 	var version := "v%s " % ProjectSettings.get_setting("application/config/version")
-	var ffb_width := _credit_width("FFB")
+	var ffb_width := 0.0 if controls.touch else _credit_width("FFB")
 	_credit_text(CREDIT, Vector2(right - _credit_width(CREDIT), bottom - CREDIT_LINE), Color.WHITE)
 	_credit_text(version, Vector2(right - ffb_width - _credit_width(version), bottom), Color.WHITE)
+	if controls.touch: # No wheel on a phone.
+		return
 	_credit_text("FFB", Vector2(right - ffb_width, bottom), GREEN if controls.has_force_feedback() else RED)
 
 

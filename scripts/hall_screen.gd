@@ -106,6 +106,12 @@ func update_entry(delta: float) -> String:
 	return "move" if current != before else ""
 
 
+## Chooses a letter directly, on a touch screen.
+func pick(index: int) -> void:
+	current = index
+	_drop_anchor()
+
+
 ## Force that holds the wheel in the notch of the current letter.
 func notch_force() -> float:
 	var offset := (controls.wheel_degrees - _anchor) / NOTCH - _relative
@@ -178,6 +184,8 @@ func _draw_entry() -> void:
 			_text(PIXEL, x + 5, 392, letters[i], 100, Color.WHITE)
 		elif active and fmod(_blink, 0.6) < 0.45:
 			_text(PIXEL, x + 5, 392, ALPHABET[current], 100, YELLOW)
+	if controls.touch and controls.touch.shown:
+		return # The keys of the screen are there.
 	# Strip of neighbouring letters, sliding under a marker.
 	for offset in range(-6, 7):
 		var letter := ALPHABET[posmod(current + offset, ALPHABET.length())]

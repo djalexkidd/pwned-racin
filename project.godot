@@ -14,13 +14,14 @@ config/name="Pwned Racin'"
 config/version="1.0.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://assets/icon/icon.png"
 
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/mode=3
+window/handheld/orientation=4
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
@@ -30,6 +31,8 @@ common/auto_focus_strategy=1
 
 [input_devices]
 
+sensors/enable_accelerometer=true
+sensors/enable_gravity=true
 joypads/ignore_joypad_on_unfocused_application=true
 
 [physics]
@@ -40,6 +43,7 @@ common/max_physics_steps_per_frame=16
 
 [rendering]
 
+textures/vram_compression/import_etc2_astc=true
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="mobile"
 anti_aliasing/quality/msaa_3d=2

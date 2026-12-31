@@ -112,6 +112,16 @@ func update(delta: float) -> String:
 	return "" if out == "done" and not valid() else out
 
 
+## Characters that can be picked, ERASE and DONE included.
+func characters() -> Array[String]:
+	return _keys
+
+
+## Chooses a character directly, on a touch screen.
+func pick(index: int) -> void:
+	_current = index
+
+
 func _step(delta: float) -> bool:
 	var direction := int(controls.is_held(&"right")) - int(controls.is_held(&"left"))
 	if direction == 0 and absf(controls.pad_steer) > 0.35:
@@ -146,6 +156,8 @@ func _draw() -> void:
 	_text(PIXEL, 640, 324, text + ("_" if fmod(_blink, 0.6) < 0.35 else " "), 44, Color.WHITE)
 	if for_address and text != "" and not valid():
 		_text(PIXEL, 640, 390, "EXAMPLE: 192.168.1.20", 18, HallScreen.DIM.lightened(0.3))
+	if controls.touch and controls.touch.shown:
+		return # The keys of the screen are there.
 	for offset in range(-6, 7):
 		var key := _keys[posmod(_current + offset, _keys.size())]
 		var color := Hud.YELLOW if offset == 0 else HallScreen.GREEN.darkened(absf(offset) * 0.12)

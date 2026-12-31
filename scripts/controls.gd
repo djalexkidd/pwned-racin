@@ -73,6 +73,14 @@ const PAD_DEAD_ZONE := 0.12
 ## the rumble dies by itself when nobody refreshes it.
 const RUMBLE_EVERY := 6
 const RUMBLE_TIME := 0.15
+## The same for the motor of a phone, which restarts at each order: fewer of them, unless it gets much stronger.
+const PHONE_EVERY := 12
+const PHONE_TIME_MS := 130
+const PHONE_JUMP := 0.25
+const WEB_PULSE_LEAST_MS := 15 # Shorter ones only tick.
+## Touch buttons that work the clutch by themselves: a thumb cannot do both.
+const TOUCH_CLUTCHED: Array[StringName] = [&"shift_up", &"shift_down", &"ignition"]
+const TOUCH_CLUTCH_DOWN := 0.95
 
 var settings: Settings
 ## -1 (left) to 1 (right).
@@ -109,6 +117,13 @@ var active_pad := -1
 ## Last strength asked of its light and heavy motors, 0 to 1, before the setting.
 var rumble := Vector2.ZERO
 
+## Fingers on the screen of a phone, null on a computer.
+var touch: TouchControls
+## Last strength sent to the motor of the phone, 0 to 1.
+var phone_shake := 0.0
+
+var _phone_shaken_at := 0
+var _touch_waiting := &"" # Button of TOUCH_CLUTCHED waiting for the clutch.
 var _rumbling := false
 var _wheel: RefCounted
 var _wheel_enabled := true
@@ -133,9 +148,14 @@ func _ready() -> void:
 		_wheel = ClassDB.instantiate(&"RacingWheel")
 	elif _wheel_enabled and WebWheel.supported():
 		_wheel = WebWheel.new()
-	elif _wheel_enabled and not OS.has_feature("web"):
+	elif _wheel_enabled and not (OS.has_feature("web") or OS.has_feature("android")):
 		push_warning("RacingWheel extension missing: run addons/racing_wheel/build.sh to use a wheel.")
 	_connect_wheel()
+
+
+## On a phone, even in its browser, or with --touch to try it on a computer.
+static func wants_touch() -> bool:
+	return OS.has_feature("android") or WebPhone.present() or OS.get_cmdline_user_args().has("--touch")
 
 
 func _exit_tree() -> void:
@@ -146,6 +166,8 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		focused = false
+		if touch:
+			touch.release()
 		release_wheel()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		focused = true
@@ -206,7 +228,7 @@ func _physics_process(delta: float) -> void:
 		_held[&"ignition"] = true # Enter.
 
 	for pad in Input.get_connected_joypads():
-		if not Input.is_joy_known(pad) or _is_wheel_name(Input.get_joy_name(pad)):
+		if not _is_gamepad(pad):
 			continue
 		for button: int in PAD_BUTTONS:
 			if Input.is_joy_button_pressed(pad, button):
@@ -225,6 +247,17 @@ func _physics_process(delta: float) -> void:
 		if maxf(absf(x), maxf(right, left)) > PAD_DEAD_ZONE:
 			keyboard_driving = false
 			active_pad = pad
+
+	if touch:
+		touch.read()
+		touch.shown = not pad_connected()
+		if touch.shown:
+			keyboard_driving = false
+			active_pad = -1
+			steer = touch.steer if settings.tilt_steering else stick_curve(touch.steer)
+			gas = maxf(gas, touch.gas)
+			stop = maxf(stop, touch.brake)
+			clutch_held = _read_touch_buttons() or clutch_held
 
 	if can_request_wheel():
 		_connect_wheel()
@@ -245,6 +278,10 @@ func _physics_process(delta: float) -> void:
 	_key_clutch = move_toward(_key_clutch, float(clutch_held), (12.0 if clutch_held else 1.8) * delta)
 	clutch = maxf(_key_clutch, _pedal(layout.clutch)) if analog_wheel else _key_clutch
 
+	if _touch_waiting != &"" and clutch >= TOUCH_CLUTCH_DOWN:
+		_held[_touch_waiting] = true
+		_touch_waiting = &""
+
 	throttle = gas
 	brake = stop
 	handbrake = _held.has(&"handbrake")
@@ -252,6 +289,34 @@ func _physics_process(delta: float) -> void:
 		if not _previous.has(action):
 			_pressed[action] = true
 	_previous = _held.duplicate()
+
+
+## On Android, Godot calls "unknown" the pads that use its default mapping, which works.
+func _is_gamepad(pad: int) -> bool:
+	return (Input.is_joy_known(pad) or OS.has_feature("android")) and not _is_wheel_name(Input.get_joy_name(pad))
+
+
+## The buttons on the screen are hidden meanwhile.
+func pad_connected() -> bool:
+	return Input.get_connected_joypads().any(_is_gamepad)
+
+
+## Buttons on the screen. Returns true while one of them needs the clutch.
+func _read_touch_buttons() -> bool:
+	for action in touch.take_presses():
+		if action in TOUCH_CLUTCHED:
+			_touch_waiting = action
+		else:
+			_held[action] = true
+			_previous.erase(action) # A new press, even right after the last one.
+	if touch.is_down(&"handbrake"):
+		_held[&"handbrake"] = true
+	return _touch_waiting != &"" or TOUCH_CLUTCHED.any(touch.is_down)
+
+
+## Presses a button by program, for what is touched in the menus.
+func press(action: StringName) -> void:
+	_pressed[action] = true
 
 
 ## True once per press of a button.
@@ -295,6 +360,8 @@ func stick_curve(x: float) -> float:
 ## Shakes the gamepad that drives, 0 to 1 for each motor. Must be refreshed on every tick.
 func set_rumble(light: float, heavy: float) -> void:
 	rumble = Vector2(clampf(light, 0.0, 1.0), clampf(heavy, 0.0, 1.0))
+	if touch and focused:
+		_shake_phone()
 	if active_pad < 0 or not focused or Engine.get_physics_frames() % RUMBLE_EVERY != 0:
 		return
 	var felt := rumble * settings.pad_vibration
@@ -305,8 +372,30 @@ func set_rumble(light: float, heavy: float) -> void:
 		_stop_rumble()
 
 
+## A phone has a single motor. It stops by itself when nobody refreshes it.
+func _shake_phone() -> void:
+	var felt := maxf(rumble.x * 0.6, rumble.y) * settings.phone_vibration
+	var tick := Engine.get_physics_frames()
+	if tick - _phone_shaken_at < PHONE_EVERY and felt < phone_shake + PHONE_JUMP:
+		return
+	_phone_shaken_at = tick
+	phone_shake = felt if felt > 0.04 else 0.0
+	if phone_shake > 0.0:
+		vibrate_phone(PHONE_TIME_MS, phone_shake)
+
+
+## Browsers cannot set the strength: shorter pulses feel weaker.
+static func vibrate_phone(time_ms: int, strength: float) -> void:
+	if OS.has_feature("web"):
+		if time_ms * strength >= WEB_PULSE_LEAST_MS:
+			Input.vibrate_handheld(int(time_ms * strength))
+	else:
+		Input.vibrate_handheld(time_ms, strength)
+
+
 func _stop_rumble() -> void:
 	rumble = Vector2.ZERO
+	phone_shake = 0.0
 	if _rumbling:
 		_rumbling = false
 		for pad in Input.get_connected_joypads():

@@ -12,6 +12,9 @@ Requires Godot 4.8. The force feedback wheel works on Linux and, experimentally,
 In a browser, the Logitech wheels of this list work with CONNECT WHEEL in the title menu, on Chrome, Edge and other Chromium
 browsers, from an https page or localhost. On Linux the browser also needs access to the `/dev/hidraw*` of the wheel. No network games there.
 
+On Android and in the browser of a phone, everything is done with the fingers: slide a thumb on the left to steer, or tilt the phone (OPTIONS, CONTROLS), pedals on the right.
+The buttons disappear when a gamepad is connected. The strength of the phone's vibration is in the same page.
+
 ## Controls
 
 | Action | Logitech G29 | Keyboard | Gamepad |

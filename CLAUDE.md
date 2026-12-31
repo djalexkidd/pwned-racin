@@ -26,7 +26,7 @@ godot --path .                          # play
 godot --headless --path . --import      # after adding files or a class_name; also shows parse errors
 addons/racing_wheel/build.sh            # rebuild the wheel extension (C compiler + kernel headers)
 addons/racing_wheel/build.sh windows    # rebuild the DLL (MinGW-w64, or Zig through WINDOWS_CC)
-godot --headless --path . --export-release Linux    # also "Windows Desktop" and Web, one at a time; into builds/ (create the folders)
+godot --headless --path . --export-release Linux    # also "Windows Desktop", Web and Android, one at a time; into builds/ (create the folders)
 
 # Tests: quit with a non-zero code on failure. --fixed-fps runs them faster than real time.
 godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
@@ -52,9 +52,11 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `network_test` | Network games between two processes: search, lobby, ghosts, collisions, results, late arrival. **Real time: no `--fixed-fps`**; uses the real ports, so one at a time |
 | `reverse_test` | A circuit in REVERSE: centreline, road, fork, each stunt from its respawn point, a whole lap; without argument, also the choice on the screens. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt` |
 | `cow_test` | The cow in front of each barn: standing on the ground, off the road, moos when hit but not in the replay |
+| `touch_test` | Fingers on the screen: menus, pedals, steering, tilt, stick gearbox, initials. **Needs `--touch`**, no gamepad; `--out=DIR` saves pictures |
 | `signs_test` | Speeds on the road signs of every circuit in both units |
 | `replay_sync_test` | "PWNED" word against the impact. **Real time: no `--fixed-fps`**; also run with `--short` |
 | `screenshots` | Saves pictures of the landmarks (`--out=DIR`, `--crash` for the replay, `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--race`). Needs a display |
+| `artwork` | Not a test: draws the icons (`assets/icon/`) and the itch.io cover, `--out=DIR`. Needs a display |
 | `wheel_check` | Hardware: **physically nudges the wheel**. No `--no-wheel` here |
 
 - `race_test`, `rival_test`, `stunt_test` and `screenshots` also take `--reverse` (the landmarks of `screenshots` are those of the normal direction).
@@ -101,6 +103,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `replay.gd` | Records the last seconds, plays them back from the side |
 | `explosion.gd` | Fireball, wreckage, flames and smoke of the car in the replay |
 | `autopilot.gd` | Drives the car seen in the aerial title view, the car after the finish, and the tests |
+| `touch_controls.gd` | Fingers on a phone: steering, pedals, buttons over each screen |
 | `hud.gd` | Dashboard, messages, menu drawing |
 | `transmission_screen.gd`, `hall_screen.gd` | Full-screen black pages, drawn under the HUD |
 | `windshield.gd` | Random glass cracks shown during `CRASHED` |
@@ -265,6 +268,19 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   of `racing_wheel.c`: change both. The wheel comes asynchronously, after CONNECT WHEEL (needs a key press or a click) or alone after a reload; the
   browser forgets a wheel without a serial number, like the G29, once it is unplugged or the browser closed.
 - No threads, no GDExtension, Compatibility renderer, neither NETWORK GAME nor QUIT. `JavaScriptBridge.eval` turns booleans into ints: `== true` fails.
+
+### Android build
+
+- `Main.touch` and `Controls.touch` are null except on Android, in the browser of a phone, or with `--touch` on a computer. No wheel there: `addons/` is not exported.
+- `TouchControls` only knows areas and fingers. `Main._update_touch` tells it the screen, `Controls` turns it into the usual state and actions.
+  It is hidden while a gamepad is connected (`Controls.pad_connected`), but the menus still react to fingers.
+- The shift and ignition buttons press the clutch, then act once it is down (`TOUCH_CLUTCHED`).
+- Tilt steering reads the gravity sensor, which Android derives from the gyroscope: no drift. The sensors are enabled in `project.godot`.
+- The Web build does the same in the browser of a phone (`WebPhone`, `web_phone.js`): it adds the tilt sensor, the full screen in landscape
+  on the first touch, and a notice in portrait. Vibrations there have no strength, only a length. Never tested on an iPhone.
+- Options are names (`Main._options`), as the pages differ on a phone: CONTROLS holds those about driving, with the vibration of the phone.
+- The release APK needs a key: `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `_USER` and `_PASSWORD`. Raise `version/code` at each release.
+  Exporting restarts the adb server.
 
 ### Crash and replay
 
