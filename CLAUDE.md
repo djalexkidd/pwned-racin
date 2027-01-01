@@ -2,7 +2,7 @@
 
 Low-poly arcade/sim racing game inspired by *Hard Drivin'* (Atari, 1989), made with
 Godot 4.8 and GDScript. Two modes: TIME TRIAL (three laps against the clock with checkpoints and
-two-way traffic) and RACE (three laps against seven computer-driven cars). Stunts, and an INSTANT REPLAY on every crash. Built around a Logitech G29 with real force
+two-way traffic) and RACE (three laps against up to seven computer-driven cars). Stunts, and an INSTANT REPLAY on every crash. Built around a Logitech G29 with real force
 feedback. `README.md` holds the player-facing side (controls table, tips); this file is for
 whoever changes the code.
 
@@ -40,7 +40,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `keyboard_test` | Skid pad then a lap with real key presses: no slides, no help for the gamepad. `--harddrivin`, `--autocross`, `--skill=N`, `--skip-lap`, `--lap-only` |
 | `wheel_layout_test` | Pedals, buttons and rotation of the G29 and SideWinder layouts, with a simulated wheel |
 | `hall_test` | Ranking, separate tables, saving, initials entry |
-| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--seed=N`, `--difficulty=N`, `--skip-race`, `--race-only` |
+| `rival_test` | RACE mode: grid, reset, replay, bumps, then a whole race. `--harddrivin`, `--littleramp`, `--steppingstones`, `--autocross`, `--superstunt`, `--seed=N`, `--difficulty=N`, `--bots=N`, `--skip-race`, `--race-only` |
 | `finish_crash_test` | Crashes around the finish line, wrecks at the respawn point |
 | `harddrivin_test` | Circuit selection; dimensions, continuous road, fork, respawn of the Hard Drivin' circuit |
 | `little_ramp_test` | Little Ramp: dimensions, continuous road, both jumps from the respawn points, gravity, falling off |
@@ -96,7 +96,7 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
 | `little_ramp_*.gd`, `stepping_stones_*.gd` | Each of these circuits: `_track` (gaps, paces, zones, signs) and `_data` (road joints) |
 | `track.gd` | Base class and original circuit: generates the road, its collision, the traffic path, `locate()`, respawn points |
 | `traffic.gd`, `traffic_vehicle.gd` | 14 vehicles on rails, handed to the physics engine when hit |
-| `rivals.gd`, `rival_driver.gd` | The seven opponents of the RACE mode: grid, ranking, recovery; their autopilot |
+| `rivals.gd`, `rival_driver.gd` | The opponents of the RACE mode: grid, ranking, recovery; their autopilot |
 | `network.gd` | Network games: ENet session, roster, shared clock, search on the local network, ranking |
 | `remote_car.gd`, `remote_cars.gd` | Cars driven on other machines: message format, extrapolation; their container |
 | `network_menu.gd`, `text_entry.gd` | Menu pages of the network games; page to type a name or an address |
@@ -304,6 +304,8 @@ godot --headless --fixed-fps 60 --path . --script tests/<name>.gd -- --no-wheel
   the arrays under them. Each rival picks a route at random on every lap. `race_distance` makes routes comparable.
 - `hold()` freezes them during the replay only. During `CRASHED` and while the player turns the key, they go on.
 - A car put back on the road is a ghost for the other cars until it is moving and alone (`_make_ghost`).
+- `settings.bot_count` (1 to `Rivals.COUNT`) is read by `start_race` only: during a race use `rivals.field.size()`, as the option can change in the
+  pause menu. Network games have `net_bots`.
 - Difficulty: five levels, a line each in `TOP_SPEEDS`, `SKILLS` (cornering), `ELASTIC_MAX` (they ease off ahead of the player, push behind) and
   `TUNINGS` (grip and engine of their cars, levels 4 and 5). Level 3 is the original balance. Circuits with `pace_zones` get neither more top speed
   nor faster corners from it. In a network game only the host's `net_difficulty` counts.

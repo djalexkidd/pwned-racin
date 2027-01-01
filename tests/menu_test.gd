@@ -194,7 +194,7 @@ func _options() -> void:
 	var settings := main.settings
 	settings.wind_volume = 1.0 # Muted by default: it could not go down.
 	var labels := {
-		"BOT DIFFICULTY": "bot_difficulty", "STICK SENSITIVITY": "stick_sensitivity", "GAMEPAD VIBRATION": "pad_vibration",
+		"BOTS": "bot_count", "BOT DIFFICULTY": "bot_difficulty", "STICK SENSITIVITY": "stick_sensitivity", "GAMEPAD VIBRATION": "pad_vibration",
 		"ENGINE VOLUME": "engine_volume", "WIND VOLUME": "wind_volume",
 	}
 	for label: String in labels:
@@ -211,6 +211,9 @@ func _options() -> void:
 	main._change_option(&"difficulty", 1)
 	_check("difficulty goes round", settings.bot_difficulty == 1)
 	settings.bot_difficulty = Rivals.NORMAL
+	main._change_option(&"bots", 1)
+	_check("number of bots goes round", settings.bot_count == 1)
+	settings.bot_count = Rivals.COUNT
 	for i in 30:
 		main._change_option(&"stick", 1)
 	_check("sensitivity stops at its limit", settings.stick_sensitivity == Settings.STICK_RANGE.y)

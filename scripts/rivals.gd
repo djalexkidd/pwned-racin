@@ -1,8 +1,9 @@
 class_name Rivals
 extends Node3D
-## The computer-driven cars of the RACE mode: seven, or as many as wanted in a network game. They are
+## The computer-driven cars of the RACE mode: up to seven, as chosen in the options or by the host of a network game. They are
 ## real `Car`s, with the same physics and crash rules as the player's, driven by `RivalDriver`.
 
+## Most of them, and how many there are by default.
 const COUNT := 7
 ## Starting grid: two staggered columns, the player on the last place, on the right.
 const GRID_FIRST := 8.0

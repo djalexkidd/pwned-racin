@@ -1,7 +1,7 @@
 class_name Main
 extends Node3D
 ## Game flow: title, transmission choice, countdown, three laps against the clock or against
-## seven rivals, crashes and instant replays, results. The same against other players, see Network.
+## computer-driven rivals, crashes and instant replays, results. The same against other players, see Network.
 
 enum State { TITLE, TRANSMISSION, COUNTDOWN, RACING, CRASHED, REPLAY, GAME_OVER, FINISHED, NAME_ENTRY, HALL, TEXT_ENTRY }
 ## TIME_TRIAL has a clock, traffic and the hall of fame. RACE has rivals instead. On the network, a
@@ -399,6 +399,8 @@ func start_race() -> void:
 		rivals.player_track = track
 		rivals.difficulty = settings.net_difficulty if net.active() else settings.bot_difficulty
 		rivals.line_up(track.id, _rival_colors())
+		if not net.active():
+			hud.field_size = rivals.field.size() + 1
 		autopilot = rivals.player_driver(track)
 	progress = _grid_distance()
 	_place_car(progress, Rivals.grid_lateral(_grid_place()) if race else LANE)
@@ -433,7 +435,7 @@ func _grid_distance() -> float:
 ## Place on the grid of a race, from 0. In a network game, the players stand behind the bots.
 func _grid_place() -> int:
 	if not net.active():
-		return Rivals.COUNT
+		return rivals.field.size() # Not the option, which may change during the race.
 	var ids := net.roster.keys()
 	ids.sort()
 	return ids.find(net.my_id())
@@ -447,7 +449,7 @@ func _first_line() -> float:
 ## Colours of the cars driven by this machine, besides ours.
 func _rival_colors() -> Array[int]:
 	if not net.active():
-		return VehicleModels.free_colors([settings.car_color], Rivals.COUNT)
+		return VehicleModels.free_colors([settings.car_color], settings.bot_count)
 	var out: Array[int] = []
 	while net.hosting() and net.roster.has(-1 - out.size()):
 		out.append(net.roster[-1 - out.size()].color)
@@ -1341,10 +1343,10 @@ func _options() -> Array[StringName]:
 	if _menu_page == "controls":
 		return [&"tilt_steering", &"tilt_range", &"stick", &"pad_vibration", &"phone_vibration"]
 	if touch:
-		return [&"view", &"speed", &"difficulty", &"controls", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
+		return [&"view", &"speed", &"bots", &"difficulty", &"controls", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
 	if not Controls.wheels_supported():
-		return [&"view", &"speed", &"difficulty", &"stick", &"pad_vibration", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
-	return [&"view", &"speed", &"difficulty", &"force_feedback", &"wheel_rotation", &"stick", &"pad_vibration",
+		return [&"view", &"speed", &"bots", &"difficulty", &"stick", &"pad_vibration", &"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
+	return [&"view", &"speed", &"bots", &"difficulty", &"force_feedback", &"wheel_rotation", &"stick", &"pad_vibration",
 			&"volume", &"engine_volume", &"wind_volume", &"frame_rate"]
 
 
@@ -1354,6 +1356,8 @@ func _option_text(option: StringName) -> String:
 			return "< VIEW: %s >" % ("CHASE" if settings.chase_camera else "DRIVER")
 		&"speed":
 			return "< SPEED: %s >" % ("KM/H" if settings.metric else "MPH")
+		&"bots":
+			return "< BOTS: %d >" % settings.bot_count
 		&"difficulty":
 			return "< BOT DIFFICULTY: %d / %d >" % [settings.bot_difficulty, Rivals.LEVELS]
 		&"force_feedback":
@@ -1394,7 +1398,7 @@ func _menu_input() -> void:
 	if _menu_page == "main":
 		hud.subtitle = {
 			"TIME TRIAL": "%d laps against the clock" % LAPS,
-			"RACE": "%d laps against %d rivals" % [LAPS, Rivals.COUNT],
+			"RACE": "%d laps against %d %s" % [LAPS, settings.bot_count, "rival" if settings.bot_count == 1 else "rivals"],
 			"NETWORK GAME": "Against other players",
 		}.get(items[_menu_index], "")
 	var move := int(controls.take(&"down")) - int(controls.take(&"up"))
@@ -1512,6 +1516,8 @@ func _change_option(option: StringName, change: int) -> void:
 		&"speed":
 			settings.metric = not settings.metric
 			scenery.metric = settings.metric
+		&"bots":
+			settings.bot_count = wrapi(settings.bot_count + change, 1, Rivals.COUNT + 1)
 		&"difficulty":
 			settings.bot_difficulty = wrapi(settings.bot_difficulty + change, 1, Rivals.LEVELS + 1)
 		&"force_feedback":

@@ -35,6 +35,8 @@ var engine_volume := 1.0
 var wind_volume := 0.0
 ## Level of the rivals in a race, 1 to Rivals.LEVELS.
 var bot_difficulty := Rivals.NORMAL
+## How many they are, 1 to Rivals.COUNT.
+var bot_count := Rivals.COUNT
 var chase_camera := false
 ## Index in FRAME_RATES.
 var frame_rate := 0
@@ -85,6 +87,7 @@ func load_from_disk() -> void:
 	engine_volume = clampf(file.get_value("options", "engine_volume", engine_volume), 0.0, 1.0)
 	wind_volume = clampf(file.get_value("options", "wind_volume", wind_volume), 0.0, 1.0)
 	bot_difficulty = clampi(file.get_value("options", "bot_difficulty", bot_difficulty), 1, Rivals.LEVELS)
+	bot_count = clampi(file.get_value("options", "bot_count", bot_count), 1, Rivals.COUNT)
 	chase_camera = file.get_value("options", "chase_camera", chase_camera)
 	frame_rate = clampi(file.get_value("options", "frame_rate", frame_rate), 0, FRAME_RATES.size() - 1)
 	player_name = Network.clean_name(str(file.get_value("network", "player_name", player_name)))
@@ -107,7 +110,7 @@ func save_to_disk() -> void:
 		return
 	var file := ConfigFile.new()
 	for key: String in ["automatic", "metric", "force_feedback", "wheel_rotation", "stick_sensitivity", "pad_vibration",
-			"tilt_steering", "tilt_range", "phone_vibration", "volume", "engine_volume", "wind_volume", "bot_difficulty", "chase_camera", "frame_rate", "circuit"]:
+			"tilt_steering", "tilt_range", "phone_vibration", "volume", "engine_volume", "wind_volume", "bot_difficulty", "bot_count", "chase_camera", "frame_rate", "circuit"]:
 		file.set_value("options", key, get(key))
 	for key: String in ["player_name", "car_color", "net_race", "net_minutes", "net_bots", "net_difficulty", "net_address"]:
 		file.set_value("network", key, get(key))

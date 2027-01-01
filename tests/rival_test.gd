@@ -1,12 +1,13 @@
 extends SceneTree
 ## RACE mode: menu, grid, no clock nor traffic, crash and reset among the rivals, then a whole
 ## race driven by the autopilot. Prints the lap times and the troubles of every car.
-## Run: godot --headless --fixed-fps 60 --path . --script tests/rival_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--reverse] [--skip-race | --race-only] [--seed=N] [--difficulty=1..5]
+## Run: godot --headless --fixed-fps 60 --path . --script tests/rival_test.gd -- --no-wheel [--harddrivin | --littleramp | --steppingstones | --autocross | --superstunt] [--reverse] [--skip-race | --race-only] [--seed=N] [--difficulty=1..5] [--bots=1..7]
 
 const MAX_TICKS := 90000
 
 var main: Main
 var failures := 0
+var race_bots := Rivals.COUNT
 
 
 func _initialize() -> void:
@@ -19,6 +20,8 @@ func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--difficulty="):
 			main.settings.bot_difficulty = int(argument.trim_prefix("--difficulty="))
+		if argument.begins_with("--bots="): # For the whole race: the rules are checked with all of them.
+			race_bots = int(argument.trim_prefix("--bots="))
 	var arcade := OS.get_cmdline_user_args().has("--harddrivin")
 	main.settings.circuit = Circuits.HARD_DRIVIN if arcade else Circuits.PWNED
 	if OS.get_cmdline_user_args().has("--littleramp"):
@@ -115,6 +118,16 @@ func _rules() -> void:
 		main.car.linear_velocity = -main.car.global_basis.z * bump
 		await _ticks(110)
 		_check("bump at %.0f m/s: %s" % [bump, Main.State.keys()[main.state]], (main.state == Main.State.CRASHED) == (bump > 10.0))
+	for bots: int in [1, 4]:
+		main.settings.bot_count = bots
+		main.start_race()
+		_check("%d bots, the player behind them" % bots, main.rivals.field.size() == bots and main.hud.place == bots + 1 and main.hud.field_size == bots + 1)
+		var place := main.car.global_position
+		main.settings.bot_count = Rivals.COUNT # From the pause menu: only counts from the next start on.
+		main._set_state(Main.State.RACING)
+		main.respawn()
+		_check("same place on the grid after a reset", main._grid_place() == bots and main.rivals.field.size() == bots
+				and absf((main.car.global_position - place).dot(main.car.global_basis.z)) < 0.5)
 	main.go_to_title()
 	_check("traffic is back on the title screen", main.traffic.vehicles.size() == traffic and not main.rivals.is_inside_tree())
 	main.mode = Main.Mode.TIME_TRIAL
@@ -125,6 +138,7 @@ func _rules() -> void:
 func _whole_race() -> void:
 	var best_race: float = main.settings.best_races[main.track.id]
 	main.mode = Main.Mode.RACE
+	main.settings.bot_count = race_bots
 	main.autopilot_race = true
 	main.start_race()
 	main.autopilot.skill = 0.9
@@ -133,7 +147,7 @@ func _whole_race() -> void:
 	var laps := PackedInt32Array()
 	var times: Array[String] = []
 	var reasons := {}
-	for i in Rivals.COUNT:
+	for i in main.rivals.field.size():
 		main.rivals.field[i].car.crashed.connect(func(reason: String) -> void: reasons[i] = reason)
 		wrecks.append(0)
 		laps.append(1)

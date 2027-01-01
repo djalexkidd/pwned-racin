@@ -56,7 +56,8 @@ The options menu also has:
 - **STICK SENSITIVITY** (50 to 200%): how fast the gamepad steers around the centre of the stick. Pushed to the end, it always gives full lock.
 - **GAMEPAD VIBRATION**: crashes, landings, grass, sliding tyres, gears. 0% turns it off.
 - **ENGINE VOLUME** and **WIND VOLUME** (0% by default), on top of the general VOLUME.
-- **BOT DIFFICULTY** (1 to 5, 3 by default): the rivals of the RACE mode, from the next start on. Network games have their own, on the HOST A GAME page.
+- **BOTS** (1 to 7, 7 by default): how many rivals in the RACE mode, from the next start on.
+- **BOT DIFFICULTY** (1 to 5, 3 by default): the rivals of the RACE mode, from the next start on. Network games have their own number of bots and difficulty, on the HOST A GAME page.
 
 **FRAME RATE** (options menu) brings back the choppy picture of 1989: ARCADE 1989 (15 pictures per second)
 or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the wheel.
@@ -66,7 +67,7 @@ or MEGA DRIVE (6). Only the picture is slowed down, not the physics nor the whee
 - **TIME TRIAL**: three laps against the clock, among two-way traffic. Checkpoints give extra time.
   Too hard? With TIME TRIAL selected in the main menu: up, up, down, down, left, right, left, right, Circle, Cross
   (Backspace, Enter on the keyboard) for unlimited time, until you return to the title screen.
-- **RACE**: three laps against seven rivals, no clock and no traffic. You start last: finish first. Light contact is fine,
+- **RACE**: three laps against seven rivals (fewer if you like, see BOTS in the options), no clock and no traffic. You start last: finish first. Light contact is fine,
   hard hits wreck both cars. Rivals keep racing while you restart after a crash.
 
 ## Network games
